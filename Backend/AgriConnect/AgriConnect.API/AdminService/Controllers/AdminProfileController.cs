@@ -1,7 +1,6 @@
-﻿
-using AdminService.DTOs;
+﻿using AdminService.DTOs;
+using AdminService.Services;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AdminService.Controllers
@@ -11,75 +10,28 @@ namespace AdminService.Controllers
     [Authorize(Roles = "Admin")]
     public class AdminProfileController : ControllerBase
     {
-        // -------------------------------------
-        // 1. GET ADMIN PROFILE
-        // GET: api/admin/me
-        // -------------------------------------
+        private readonly IAdminProfileService _profileService;
 
-        [HttpGet]
-        public IActionResult GetMyProfile()
+        public AdminProfileController(IAdminProfileService profileService)
         {
-            // Get authenticated Admin ID from JWT
-            string? adminId =
-                User.FindFirst("sub")?.Value;
-
-            if (string.IsNullOrWhiteSpace(adminId))
-            {
-                return Unauthorized(new
-                {
-                    message = "Admin identity is missing."
-                });
-            }
-
-            // TODO: Business Logic integration
-            //
-            // 1. Use adminId from JWT.
-            //
-            // 2. Call shared Account/Profile Service.
-            //
-            // 3. Find the logged-in Admin account.
-            //
-            // 4. Check the account is active.
-            //
-            // 5. Return AdminProfileDto containing:
-            //
-            //    Id
-            //    Name
-            //    Email
-            //    Contact
-            //    Address
-            //    District
-            //    Role
-            //    Status
-            //
-            // 6. Do not return passwords
-            //    or password hashes.
-
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message =
-                        "Admin profile service is not connected yet.",
-                    profileLoaded = false,
-                    success = false
-                });
+            _profileService = profileService;
         }
 
-        // -------------------------------------
-        // 2. UPDATE ADMIN PROFILE
-        // PUT: api/admin/me
-        // -------------------------------------
-
-        [HttpPut]
-        public IActionResult UpdateMyProfile(
-            [FromBody] UpdateAdminProfileDto dto)
+        private int? GetAdminId()
         {
-            // Get authenticated Admin ID from JWT
-            string? adminId =
-                User.FindFirst("sub")?.Value;
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
 
-            if (string.IsNullOrWhiteSpace(adminId))
+        [HttpGet]
+        public async Task<IActionResult> GetMyProfile()
+        {
+            int? adminId = GetAdminId();
+            if (!adminId.HasValue)
             {
                 return Unauthorized(new
                 {
@@ -87,8 +39,29 @@ namespace AdminService.Controllers
                 });
             }
 
-            // DTO automatically validates
-            // required fields and mobile format.
+            var profile = await _profileService.GetMyProfileAsync(adminId.Value);
+            if (profile == null)
+            {
+                return NotFound(new
+                {
+                    message = "Active administrator profile not found."
+                });
+            }
+
+            return Ok(profile);
+        }
+
+        [HttpPut]
+        public async Task<IActionResult> UpdateMyProfile([FromBody] UpdateAdminProfileDto dto)
+        {
+            int? adminId = GetAdminId();
+            if (!adminId.HasValue)
+            {
+                return Unauthorized(new
+                {
+                    message = "Admin identity is missing."
+                });
+            }
 
             if (string.IsNullOrWhiteSpace(dto.Name) ||
                 string.IsNullOrWhiteSpace(dto.Contact) ||
@@ -96,63 +69,21 @@ namespace AdminService.Controllers
             {
                 return BadRequest(new
                 {
-                    message =
-                        "Name, Contact and District are required."
+                    message = "Name, Contact and District are required."
                 });
             }
 
-            // Prepare cleaned values
-            string name = dto.Name.Trim();
+            var result = await _profileService.UpdateMyProfileAsync(adminId.Value, dto);
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
 
-            string contact = dto.Contact.Trim();
-
-            string address = dto.Address?.Trim() ?? "";
-
-            string district = dto.District.Trim();
-
-            // TODO: Business Logic integration
-            //
-            // 1. Find Admin account using adminId.
-            //
-            // 2. Verify account is active.
-            //
-            // 3. Check whether Contact is already
-            //    used by another account.
-            //
-            // 4. Validate District against
-            //    supported districts.
-            //
-            // 5. Update:
-            //    Name
-            //    Contact
-            //    Address
-            //    District
-            //
-            // 6. Do not modify:
-            //    Email
-            //    Role
-            //    Status
-            //    Password
-            //
-            // 7. Save through shared Account Service.
-            //
-            // 8. Record update in Activity Log.
-            //
-            // 9. Return updated AdminProfileDto.
-            //
-            // IMPORTANT:
-            // Never accept Admin ID from
-            // the request body.
-
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message =
-                        "Admin profile update service is not connected yet.",
-                    profileUpdated = false,
-                    savedToDatabase = false
-                });
+            return Ok(new
+            {
+                message = result.Message,
+                profile = result.Data
+            });
         }
     }
 }

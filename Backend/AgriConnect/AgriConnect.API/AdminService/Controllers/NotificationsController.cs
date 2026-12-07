@@ -1,8 +1,6 @@
-﻿
+﻿using AdminService.Services;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using AdminService.DTOs;
 
 namespace AdminService.Controllers
 {
@@ -11,78 +9,74 @@ namespace AdminService.Controllers
     [Authorize(Roles = "Farmer,Supplier,Officer,Admin")]
     public class NotificationsController : ControllerBase
     {
-        // GET: api/notifications
-        // GET: api/notifications?limit=4
-        [HttpGet]
-        public IActionResult GetMyNotifications(
-            [FromQuery] int? limit = null)
+        private readonly INotificationService _notificationService;
+
+        public NotificationsController(INotificationService notificationService)
         {
-            if (limit.HasValue &&
-                (limit.Value < 1 || limit.Value > 100))
+            _notificationService = notificationService;
+        }
+
+        private (int? UserId, string? Role) GetUserIdentity()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            string? role = User.FindFirst("role")?.Value;
+
+            if (int.TryParse(idText, out int userId) && userId > 0 && !string.IsNullOrWhiteSpace(role))
+            {
+                return (userId, role);
+            }
+
+            return (null, null);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GetMyNotifications([FromQuery] int? limit = null)
+        {
+            if (limit.HasValue && (limit.Value < 1 || limit.Value > 100))
             {
                 return BadRequest(new
                 {
-                    message =
-                        "Limit must be between 1 and 100."
+                    message = "Limit must be between 1 and 100."
                 });
             }
 
-            // TODO:
-            // 1. Read user ID from JWT "sub".
-            // 2. Read role from JWT "role".
-            // 3. Call NotificationService.
-            // 4. Fetch only this user's notifications.
-            // 5. Sort newest first.
-            // 6. Apply limit if provided.
-            // 7. Return List<NotificationDto>.
-            //
-            // Do not mark notifications as read here.
-            // The UI must display the list first.
+            var (userId, role) = GetUserIdentity();
+            if (!userId.HasValue || string.IsNullOrWhiteSpace(role))
+            {
+                return Unauthorized(new { message = "User identity is missing." });
+            }
 
-            return NotReady("Get notifications");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var notifications = await _notificationService.GetMyNotificationsAsync(userId.Value, role, limit, token);
+            return Ok(notifications);
         }
 
-        // GET: api/notifications/unread-count
         [HttpGet("unread-count")]
-        public IActionResult GetUnreadCount()
+        public async Task<IActionResult> GetUnreadCount()
         {
-            // TODO:
-            // 1. Read authenticated user ID and role.
-            // 2. Call NotificationService.
-            // 3. Count notifications where Read = false.
-            // 4. Return NotificationCountDto.
+            var (userId, role) = GetUserIdentity();
+            if (!userId.HasValue || string.IsNullOrWhiteSpace(role))
+            {
+                return Unauthorized(new { message = "User identity is missing." });
+            }
 
-            return NotReady("Get unread notification count");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var count = await _notificationService.GetUnreadCountAsync(userId.Value, role, token);
+            return Ok(count);
         }
 
-        // PATCH: api/notifications/mark-read
         [HttpPatch("mark-read")]
-        public IActionResult MarkNotificationsRead()
+        public async Task<IActionResult> MarkNotificationsRead()
         {
-            // TODO:
-            // 1. Read authenticated user ID and role.
-            // 2. Call NotificationService.
-            // 3. Mark only this user's notifications
-            //    as Read = true.
-            // 4. Save changes to database.
-            // 5. Return updated unread count.
-            //
-            // Never accept UserId from request body.
+            var (userId, role) = GetUserIdentity();
+            if (!userId.HasValue || string.IsNullOrWhiteSpace(role))
+            {
+                return Unauthorized(new { message = "User identity is missing." });
+            }
 
-            return NotReady("Mark notifications as read");
-        }
-
-        private IActionResult NotReady(string operation)
-        {
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = operation +
-                        " service is not connected yet.",
-                    success = false,
-                    savedToDatabase = false
-                });
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var count = await _notificationService.MarkNotificationsReadAsync(userId.Value, role, token);
+            return Ok(count);
         }
     }
 }
