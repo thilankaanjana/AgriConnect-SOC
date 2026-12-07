@@ -1,24 +1,55 @@
 ﻿using System;
 using System.Web;
 
-/// <summary>
-/// Who is signed in (kept in the Session after login + OTP). With the real backend the login API also
-/// returns a token, which HttpApi keeps in Session["ApiToken"].
-/// </summary>
 public static class Auth
 {
     public static AppUser Current
     {
-        get { return HttpContext.Current.Session["User"] as AppUser; }
+        get
+        {
+            if (HttpContext.Current == null || HttpContext.Current.Session == null) return null;
+            return HttpContext.Current.Session["User"] as AppUser;
+        }
+    }
+
+    public static string Token
+    {
+        get
+        {
+            if (HttpContext.Current == null || HttpContext.Current.Session == null) return null;
+            return HttpContext.Current.Session["ApiToken"] as string;
+        }
+        set
+        {
+            if (HttpContext.Current != null && HttpContext.Current.Session != null)
+            {
+                HttpContext.Current.Session["ApiToken"] = value;
+            }
+        }
     }
 
     public static void SignIn(AppUser u)
     {
+        SignIn(u, Token);
+    }
+
+    public static void SignIn(AppUser u, string apiToken)
+    {
         HttpContext.Current.Session["User"] = u;
+        if (!string.IsNullOrWhiteSpace(apiToken))
+        {
+            HttpContext.Current.Session["ApiToken"] = apiToken;
+        }
         AppData.Current.OnSignedIn(u);
     }
 
-    public static void SignOut() { HttpContext.Current.Session.Abandon(); }
+    public static void SignOut()
+    {
+        if (HttpContext.Current != null && HttpContext.Current.Session != null)
+        {
+            HttpContext.Current.Session.Abandon();
+        }
+    }
 
     public static string HomeUrl(string role)
     {

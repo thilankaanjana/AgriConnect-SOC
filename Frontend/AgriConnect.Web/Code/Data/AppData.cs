@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Configuration;
 
-/// <summary>Entry point used by every page:  AppData.Requests, AppData.Current.SubmitRequest(...), ...</summary>
 public static class AppData
 {
     static IAppData current;
@@ -15,7 +15,15 @@ public static class AppData
                 lock (sync)
                     if (current == null)
                     {
-                        current = new LocalData();
+                        string mode = ConfigurationManager.AppSettings["Data:Mode"] ?? "Api";
+                        if (string.Equals(mode, "Local", StringComparison.OrdinalIgnoreCase))
+                        {
+                            current = new LocalData();
+                        }
+                        else
+                        {
+                            current = new ApiData();
+                        }
                     }
             return current;
         }
@@ -35,7 +43,6 @@ public static class AppData
     public static List<SupplyRequest> RequestsForSupplier(AppUser supplier) { return Current.GetRequestsForSupplier(supplier); }
 }
 
-/// <summary>Fixed lists the UI itself needs (not demo data).</summary>
 public static class Lookups
 {
     public static readonly string[] Districts = {

@@ -53,7 +53,6 @@ public partial class PublicMaster : System.Web.UI.MasterPage
         return (100000 + (n % 900000)).ToString();
     }
 
-    // Starts OTP verification. isNew = true for a new registration (account is created only after the code is verified).
     void StartOtp(AppUser u, bool isNew)
     {
         Session["PendingUser"] = u;
@@ -61,10 +60,11 @@ public partial class PublicMaster : System.Web.UI.MasterPage
         SendOtp(u, false);
     }
 
-    // Generates a code and sends it by SMS to the user's own mobile number.
     void SendOtp(AppUser u, bool isResend)
     {
-        string code = NewCode();
+        string backendOtp = Session["BackendOtp"] as string;
+        string code = !string.IsNullOrWhiteSpace(backendOtp) ? backendOtp : NewCode();
+
         Session["Otp"] = code;
         Session["OtpExpires"] = DateTime.Now.AddMinutes(OtpMinutes);
         Session["OtpTries"] = 0;
@@ -84,7 +84,7 @@ public partial class PublicMaster : System.Web.UI.MasterPage
 
         lblOtpInfo.Text = (isResend ? "A new code was sent to " : "A code was sent to ") + masked + ". Any older code no longer works.";
         string script = "openModal('otp');startResendTimer(" + ResendSeconds + ");";
-        if (SmsService.IsDemo)   // demo mode: show the code on screen because no real SMS is sent
+        if (SmsService.IsDemo)
             script += "showToast(" + HttpUtility.JavaScriptStringEncode("Demo mode - OTP for " + masked + ": " + code, true) + ");";
         Page.ClientScript.RegisterStartupScript(GetType(), "open_otp", script, true);
     }
@@ -93,8 +93,10 @@ public partial class PublicMaster : System.Web.UI.MasterPage
     protected void btnLogin_Click(object sender, EventArgs e)
     {
         if (!Page.IsValid) { Open("login"); return; }
+        Session.Remove("BackendOtp");
+        Session.Remove("BackendChallengeId");
         string error;
-        AppUser u = AppData.Current.Login(txtLoginPhone.Text.Trim(), txtLoginPass.Text, out error);   // the API returns the user's role
+        AppUser u = AppData.Current.Login(txtLoginPhone.Text.Trim(), txtLoginPass.Text, out error);
         if (u == null) { lblLoginError.Text = error; Open("login"); return; }
         StartOtp(u, false);
     }
@@ -104,9 +106,12 @@ public partial class PublicMaster : System.Web.UI.MasterPage
     {
         if (!Page.IsValid) { Open("register"); return; }
         if (txtRegPass.Text != txtRegPass2.Text) { lblRegError.Text = "The two passwords do not match."; Open("register"); return; }
+        Session.Remove("BackendOtp");
+        Session.Remove("BackendChallengeId");
+
         string email = txtRegEmail.Text.Trim();
         if (AppData.Current.EmailExists(email)) { lblRegError.Text = "An account with this email already exists."; Open("register"); return; }
-        if (DemoData.FindUserByPhone(txtRegContact.Text) != null) { lblRegError.Text = "An account with this mobile number already exists."; Open("register"); return; }
+
         AppUser u = new AppUser
         {
             Name = txtRegName.Text.Trim(),
@@ -118,7 +123,7 @@ public partial class PublicMaster : System.Web.UI.MasterPage
             Role = hdnRegRole.Value == "Supplier" ? "Supplier" : "Farmer",
             Status = "Pending"
         };
-        StartOtp(u, true);   // the account is saved only after the phone number is verified
+        StartOtp(u, true);
     }
 
     // ---------- verify / resend ----------
@@ -141,20 +146,34 @@ public partial class PublicMaster : System.Web.UI.MasterPage
             string createError;
             if (!AppData.Current.CreateUser(null, u, out createError)) { lblRegError.Text = createError; Open("register"); return; }
         }
+        else if (AppData.Current is ApiData apiData)
+        {
+            string jwtToken;
+            string verifyError;
+            if (!apiData.CompleteBackendLogin(u, hdnOtp.Value, out jwtToken, out verifyError))
+            {
+                lblOtpError.Text = verifyError;
+                Open("otp");
+                return;
+            }
+            Auth.SignIn(u, jwtToken);
+        }
 
         Session.Remove("PendingUser"); Session.Remove("PendingIsNew"); Session.Remove("Otp");
         Session.Remove("OtpExpires"); Session.Remove("OtpTries"); Session.Remove("OtpSentAt");
 
         if (isNew)
         {
-            // new accounts start as "Pending": an administrator must approve them before the first login
             lblLoginInfo.Text = "Registration successful. Your account is waiting for administrator approval - you can log in once it is approved.";
             Open("login");
             return;
         }
 
-        Auth.SignIn(u);
-        Response.Redirect(Auth.HomeUrl(u.Role));   // Farmer / Supplier / AG Officer / Admin dashboard, detected from the account
+        if (Auth.Current == null)
+        {
+            Auth.SignIn(u);
+        }
+        Response.Redirect(Auth.HomeUrl(u.Role));
     }
 
     protected void btnResend_Click(object sender, EventArgs e)

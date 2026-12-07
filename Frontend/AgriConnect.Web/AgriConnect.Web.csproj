@@ -50,6 +50,7 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Core" />
     <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Drawing" />
@@ -223,7 +224,9 @@
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="Code\Auth.cs" />
+    <Compile Include="Code\Data\ApiData.cs" />
     <Compile Include="Code\Data\AppData.cs" />
+    <Compile Include="Code\Data\HttpApi.cs" />
     <Compile Include="Code\Data\IAppData.cs" />
     <Compile Include="Code\Data\LocalData.cs" />
     <Compile Include="Code\DemoData.cs" />
