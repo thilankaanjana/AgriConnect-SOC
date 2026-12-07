@@ -1,15 +1,37 @@
-
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using SupplierService.Data;
+using SupplierService.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Add Controllers
+// 1. Register Database Context (MySQL)
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+builder.Services.AddDbContext<SupplierDbContext>(options =>
+    options.UseMySQL(connectionString));
+
+// 2. Register MemoryCache, Business Logic Layer (BLL) & Inter-Service HttpClient
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<ISupplierAuthService, SupplierAuthService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<IQuotationService, QuotationService>();
+builder.Services.AddScoped<IDeliveryService, DeliveryService>();
+builder.Services.AddScoped<ISupplierDashboardService, SupplierDashboardService>();
+
+builder.Services.AddHttpClient("FarmerService", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:FarmerService"] ?? "https://localhost:7231/");
+});
+
+// 3. Add Controllers
 builder.Services.AddControllers();
 
-// 2. OpenAPI and Swagger JWT Configuration
+// 4. OpenAPI and Swagger JWT Configuration
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer(
@@ -62,7 +84,7 @@ builder.Services.AddOpenApi(options =>
         });
 });
 
-// 3. CORS Configuration
+// 5. CORS Configuration
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AgriConnectUI", policy =>
@@ -76,7 +98,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 4. Read JWT Configuration
+// 6. Read JWT Configuration
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException(
         "JWT Issuer is missing.");
@@ -89,7 +111,7 @@ var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(
         "JWT Key is missing.");
 
-// 5. Decode JWT Secret Key
+// 7. Decode JWT Secret Key
 var keyBytes = Convert.FromBase64String(jwtKey);
 
 if (keyBytes.Length < 32)
@@ -98,7 +120,7 @@ if (keyBytes.Length < 32)
         "JWT key must contain at least 32 bytes.");
 }
 
-// 6. JWT Authentication
+// 8. JWT Authentication
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -135,13 +157,13 @@ builder.Services
             };
     });
 
-// 7. Add Authorization
+// 9. Add Authorization
 builder.Services.AddAuthorization();
 
-// 8. Build Application
+// 10. Build Application
 var app = builder.Build();
 
-// 9. Swagger UI
+// 11. Swagger UI
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -154,10 +176,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-// 10. HTTPS
-app.UseHttpsRedirection();
-
-// 11. Middleware
+// 12. Middleware
 app.UseRouting();
 
 app.UseCors("AgriConnectUI");
@@ -166,7 +185,7 @@ app.UseAuthentication();
 
 app.UseAuthorization();
 
-// 12. Map Controllers
+// 13. Map Controllers
 app.MapControllers();
 
 app.Run();

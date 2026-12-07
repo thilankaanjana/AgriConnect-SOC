@@ -1,18 +1,54 @@
-
+using AdminService.Data;
+using AdminService.Models;
+using AdminService.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// STEP 1: Register API Controllers
+// STEP 1: Register Database Context (MySQL)
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+builder.Services.AddDbContext<AdminDbContext>(options =>
+    options.UseMySQL(connectionString));
+
+// STEP 2: Register MemoryCache, Business Logic Layer (BLL) & Inter-Service HttpClients
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IAdminAuthService, AdminAuthService>();
+builder.Services.AddScoped<IActivityLogService, ActivityLogService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IAdminProfileService, AdminProfileService>();
+builder.Services.AddScoped<IUserManagementService, UserManagementService>();
+builder.Services.AddScoped<ITransactionMonitoringService, TransactionMonitoringService>();
+builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
+builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
+
+builder.Services.AddHttpClient("FarmerService", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:FarmerService"] ?? "https://localhost:7231/");
+});
+
+builder.Services.AddHttpClient("SupplierService", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:SupplierService"] ?? "https://localhost:7232/");
+});
+
+builder.Services.AddHttpClient("OfficerService", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:OfficerService"] ?? "https://localhost:7233/");
+});
+
+// STEP 3: Register API Controllers
 builder.Services.AddControllers();
 
-// STEP 2: OpenAPI and JWT Swagger Configuration
+// STEP 4: OpenAPI and JWT Swagger Configuration
 builder.Services.AddOpenApi(options =>
 {
-    // Define JWT Bearer security scheme
     options.AddDocumentTransformer(
         (document, context, cancellationToken) =>
         {
@@ -33,7 +69,6 @@ builder.Services.AddOpenApi(options =>
             return Task.CompletedTask;
         });
 
-    // Mark protected API operations in Swagger
     options.AddOperationTransformer(
         (operation, context, cancellationToken) =>
         {
@@ -65,7 +100,7 @@ builder.Services.AddOpenApi(options =>
         });
 });
 
-// STEP 3: CORS for AgriConnect Web UI
+// STEP 5: CORS for AgriConnect Web UI
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AgriConnectUI", policy =>
@@ -79,7 +114,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-// STEP 4: Read JWT Settings
+// STEP 6: Read JWT Settings
 var jwtIssuer =
     builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException(
@@ -95,7 +130,7 @@ var jwtKey =
     ?? throw new InvalidOperationException(
         "JWT Key is missing.");
 
-// STEP 5: Decode Base64 Secret Key
+// STEP 7: Decode Base64 Secret Key
 var keyBytes = Convert.FromBase64String(jwtKey);
 
 if (keyBytes.Length < 32)
@@ -104,7 +139,7 @@ if (keyBytes.Length < 32)
         "JWT key must contain at least 32 bytes.");
 }
 
-// STEP 6: JWT Authentication
+// STEP 8: JWT Authentication
 builder.Services
     .AddAuthentication(
         JwtBearerDefaults.AuthenticationScheme)
@@ -142,13 +177,37 @@ builder.Services
             };
     });
 
-// STEP 7: Authorization
+// STEP 9: Authorization
 builder.Services.AddAuthorization();
 
-// STEP 8: Build Application
+// STEP 10: Build Application
 var app = builder.Build();
 
-// STEP 9: Swagger UI - Development Only
+// Seed Default Admin Account if none exists
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+    if (!db.Admins.Any())
+    {
+        var hasher = new PasswordHasher<Admin>();
+        var defaultAdmin = new Admin
+        {
+            FirstName = "System",
+            LastName = "Administrator",
+            ContactNo = "0701234567",
+            Email = "admin@agriconnect.lk",
+            Address = "Colombo 07",
+            District = "Colombo",
+            AccountStatus = "Active",
+            CreatedAt = DateTime.UtcNow
+        };
+        defaultAdmin.Password = hasher.HashPassword(defaultAdmin, "Admin123!");
+        db.Admins.Add(defaultAdmin);
+        db.SaveChanges();
+    }
+}
+
+// STEP 11: Swagger UI - Development Only
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -161,10 +220,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-// STEP 10: HTTPS
-app.UseHttpsRedirection();
-
-// STEP 11: Middleware
+// STEP 12: Middleware
 app.UseRouting();
 
 app.UseCors("AgriConnectUI");
@@ -173,8 +229,8 @@ app.UseAuthentication();
 
 app.UseAuthorization();
 
-// STEP 12: Map Controllers
+// STEP 13: Map Controllers
 app.MapControllers();
 
-// STEP 13: Run API
+// STEP 14: Run API
 app.Run();

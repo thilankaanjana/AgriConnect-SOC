@@ -1,19 +1,37 @@
-
+using FarmerService.Data;
+using FarmerService.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
-using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Controllers
+// 1. Register Database Context (MySQL)
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+builder.Services.AddDbContext<FarmerDbContext>(options =>
+    options.UseMySQL(connectionString));
+
+// 2. Register MemoryCache, Business Logic Layer (BLL) & Inter-Service HttpClient
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IFarmerAuthService, FarmerAuthService>();
+builder.Services.AddScoped<ISupplyRequestService, SupplyRequestService>();
+builder.Services.AddScoped<IOrderService, OrderService>();
+
+builder.Services.AddHttpClient("SupplierService", client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:SupplierService"] ?? "https://localhost:7232/");
+});
+
+// 3. Controllers
 builder.Services.AddControllers();
 
-// 2. OpenAPI + Swagger JWT Authorization
+// 4. OpenAPI + Swagger JWT Authorization
 builder.Services.AddOpenApi(options =>
 {
-    // Register Bearer security scheme
     options.AddDocumentTransformer(
         (document, context, cancellationToken) =>
         {
@@ -34,7 +52,6 @@ builder.Services.AddOpenApi(options =>
             return Task.CompletedTask;
         });
 
-    // Mark endpoints that require JWT
     options.AddOperationTransformer(
         (operation, context, cancellationToken) =>
         {
@@ -65,7 +82,7 @@ builder.Services.AddOpenApi(options =>
         });
 });
 
-// 3. CORS
+// 5. CORS
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AgriConnectUI", policy =>
@@ -79,7 +96,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 4. JWT Settings
+// 6. JWT Settings
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException(
         "JWT Issuer is missing.");
@@ -100,7 +117,7 @@ if (keyBytes.Length < 32)
         "JWT key must contain at least 32 bytes.");
 }
 
-// 5. JWT Authentication
+// 7. JWT Authentication
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -137,13 +154,13 @@ builder.Services
             };
     });
 
-// 6. Authorization
+// 8. Authorization
 builder.Services.AddAuthorization();
 
-// 7. Build
+// 9. Build
 var app = builder.Build();
 
-// 8. Swagger UI
+// 10. Swagger UI
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -156,7 +173,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-// 9. Middleware
+// 11. Middleware
 app.UseHttpsRedirection();
 
 app.UseRouting();
@@ -167,7 +184,7 @@ app.UseAuthentication();
 
 app.UseAuthorization();
 
-// 10. Controllers
+// 12. Controllers
 app.MapControllers();
 
 app.Run();
