@@ -30,7 +30,6 @@
             </div>
         </div>
         <div class="content">
-            <div class="notice">Demo build: only the login accounts contain sample data. Everything else is empty until you add it.</div>
             <asp:Panel ID="pnlMsg" runat="server" Visible="false" CssClass="msg">
                 <asp:Literal ID="litMsg" runat="server" />
             </asp:Panel>

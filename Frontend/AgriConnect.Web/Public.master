@@ -122,11 +122,11 @@
             <div class="field">
                 <asp:Label runat="server" AssociatedControlID="txtRegPass" Text="Password" />
                 <div class="pw">
-                    <asp:TextBox ID="txtRegPass" runat="server" placeholder="At least 6 characters" TextMode="Password" autocomplete="new-password" />
+                    <asp:TextBox ID="txtRegPass" runat="server" placeholder="Min 8 chars, upper, lower, number" TextMode="Password" autocomplete="new-password" />
                     <button type="button" class="eye" title="Show password" onclick="var t=this.previousElementSibling,s=t.type==='password';t.type=s?'text':'password';this.classList.toggle('on',s);this.title=s?'Hide password':'Show password';"><%= UIHelper.Icon("eye", 20) %></button>
                 </div>
                 <asp:RequiredFieldValidator runat="server" ControlToValidate="txtRegPass" ValidationGroup="reg" ErrorMessage="Password is required" CssClass="err" Display="Dynamic" />
-                <asp:RegularExpressionValidator runat="server" ControlToValidate="txtRegPass" ValidationGroup="reg" ValidationExpression=".{6,}" ErrorMessage="Password must be at least 6 characters" CssClass="err" Display="Dynamic" />
+                <asp:RegularExpressionValidator runat="server" ControlToValidate="txtRegPass" ValidationGroup="reg" ValidationExpression="^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$" ErrorMessage="Password needs 8+ characters with an uppercase letter, a lowercase letter and a number" CssClass="err" Display="Dynamic" />
             </div>
             <div class="field">
                 <asp:Label runat="server" AssociatedControlID="txtRegPass2" Text="Confirm password" />
