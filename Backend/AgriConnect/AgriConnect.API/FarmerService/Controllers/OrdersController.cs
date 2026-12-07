@@ -1,71 +1,86 @@
-﻿
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using FarmerService.DTOs;
+﻿using FarmerService.DTOs;
+using FarmerService.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace FarmerService.Controllers
 {
-
     [ApiController]
     [Route("api/orders")]
     [Authorize(Roles = "Farmer")]
     public class OrdersController : ControllerBase
     {
-        // GET: api/orders
-        [HttpGet]
-        public IActionResult GetMyOrders()
-        {
-            // Later: Get farmer ID from JWT
-            // and call OrderService.
+        private readonly IOrderService _orderService;
 
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = "OrderService is not connected yet.",
-                    ordersLoaded = false
-                });
+        public OrdersController(IOrderService orderService)
+        {
+            _orderService = orderService;
         }
 
-        // GET: api/orders/1
+        private int? GetFarmerId()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GetMyOrders()
+        {
+            int? farmerId = GetFarmerId();
+            if (!farmerId.HasValue)
+            {
+                return Unauthorized(new { message = "Farmer identity is missing." });
+            }
+
+            var orders = await _orderService.GetMyOrdersAsync(farmerId.Value);
+            return Ok(orders);
+        }
+
         [HttpGet("{id:int}")]
-        public IActionResult GetOrderById(int id)
+        public async Task<IActionResult> GetOrderById(int id)
         {
             if (id <= 0)
-                return BadRequest(new
-                {
-                    message = "Invalid order ID"
-                });
+            {
+                return BadRequest(new { message = "Invalid order ID." });
+            }
 
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = "OrderService is not connected yet.",
-                    orderLoaded = false
-                });
+            int? farmerId = GetFarmerId();
+            if (!farmerId.HasValue)
+            {
+                return Unauthorized(new { message = "Farmer identity is missing." });
+            }
+
+            var order = await _orderService.GetOrderByIdAsync(id, farmerId.Value);
+            if (order == null)
+            {
+                return NotFound(new { message = "Order not found." });
+            }
+
+            return Ok(order);
         }
 
-        // POST: api/orders
         [HttpPost]
-        public IActionResult CreateOrder(
-            [FromBody] CreateOrderDto dto)
+        public async Task<IActionResult> CreateOrder([FromBody] CreateOrderDto dto)
         {
-            // Input validation runs automatically.
-            // Later: OrderService checks:
-            // 1. Supply request belongs to farmer
-            // 2. Quotation is approved
-            // 3. Order has not already been confirmed
+            int? farmerId = GetFarmerId();
+            if (!farmerId.HasValue)
+            {
+                return Unauthorized(new { message = "Farmer identity is missing." });
+            }
 
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = "OrderService is not connected yet.",
-                    orderCreated = false,
-                    savedToDatabase = false
-                });
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var result = await _orderService.ConfirmOrderAsync(farmerId.Value, dto, token);
+
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return CreatedAtAction(nameof(GetOrderById), new { id = result.Data!.Id }, result.Data);
         }
     }
 }

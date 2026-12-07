@@ -1,8 +1,7 @@
-﻿
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OfficerService.DTOs;
+using OfficerService.Services;
 
 namespace OfficerService.Controllers
 {
@@ -11,67 +10,68 @@ namespace OfficerService.Controllers
     [Authorize(Roles = "Officer")]
     public class RecommendationsController : ControllerBase
     {
-        // GET: api/recommendations/assigned-requests
-        // Officer's assigned supply requests
+        private readonly IRecommendationService _recommendationService;
+
+        public RecommendationsController(IRecommendationService recommendationService)
+        {
+            _recommendationService = recommendationService;
+        }
+
+        private int? GetOfficerId()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
+
         [HttpGet("assigned-requests")]
-        public IActionResult GetAssignedRequests()
+        public async Task<IActionResult> GetAssignedRequests()
         {
-            // TODO:
-            // 1. Identify Officer from JWT.
-            // 2. Call FarmerService integration.
-            // 3. Get requests assigned to this Officer.
-            // 4. Return List<OfficerRequestOptionDto>.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get assigned supply requests");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var requests = await _recommendationService.GetAssignedRequestsAsync(officerId.Value, token);
+            return Ok(requests);
         }
 
-        // GET: api/recommendations
-        // Officer's recommendation history
         [HttpGet]
-        public IActionResult GetMyRecommendations()
+        public async Task<IActionResult> GetMyRecommendations()
         {
-            // TODO:
-            // 1. Identify Officer from JWT.
-            // 2. Call RecommendationService.
-            // 3. Fetch this Officer's recommendations.
-            // 4. Sort newest first.
-            // 5. Return List<RecommendationDto>.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get officer recommendations");
+            var recommendations = await _recommendationService.GetMyRecommendationsAsync(officerId.Value);
+            return Ok(recommendations);
         }
 
-        // POST: api/recommendations
-        // Add recommendation for supply request
         [HttpPost]
-        public IActionResult CreateRecommendation(
-            [FromBody] CreateRecommendationDto dto)
+        public async Task<IActionResult> CreateRecommendation([FromBody] CreateRecommendationDto dto)
         {
-            // DTO validation is automatic.
-            //
-            // TODO:
-            // 1. Identify Officer from JWT.
-            // 2. Verify supply request exists.
-            // 3. Confirm request is assigned
-            //    to this Officer.
-            // 4. Call RecommendationService.
-            // 5. Save recommendation.
-            // 6. Notify the relevant Farmer.
-            // 7. Return 201 Created.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Create recommendation");
-        }
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var result = await _recommendationService.CreateRecommendationAsync(officerId.Value, dto, token);
 
-        private IActionResult NotReady(string operation)
-        {
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = operation +
-                        " service is not connected yet.",
-                    success = false,
-                    savedToDatabase = false
-                });
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return CreatedAtAction(nameof(GetMyRecommendations), new { id = result.Data!.Id }, result.Data);
         }
     }
 }

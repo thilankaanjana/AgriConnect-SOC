@@ -1,8 +1,7 @@
-﻿
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Authorization;
 using SupplierService.DTOs;
+using SupplierService.Services;
 
 namespace SupplierService.Controllers
 {
@@ -11,84 +10,88 @@ namespace SupplierService.Controllers
     [Authorize(Roles = "Supplier")]
     public class DeliveriesController : ControllerBase
     {
-        // GET: api/deliveries
-        // SUPPLIER ONLY
-        [HttpGet]
-        public IActionResult GetMyDeliveries()
-        {
-            // TODO:
-            // Identify Supplier from JWT.
-            // Call FarmerIntegrationService.
-            // Fetch confirmed orders assigned to Supplier.
-            // Return List<SupplierDeliveryDto>.
+        private readonly IDeliveryService _deliveryService;
 
-            return NotReady("Get supplier deliveries");
+        public DeliveriesController(IDeliveryService deliveryService)
+        {
+            _deliveryService = deliveryService;
         }
 
-        // GET: api/deliveries/1
-        // SUPPLIER ONLY
+        private int? GetSupplierId()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GetMyDeliveries()
+        {
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
+
+            var deliveries = await _deliveryService.GetMyDeliveriesAsync(supplierId.Value);
+            return Ok(deliveries);
+        }
+
         [HttpGet("{id:int}")]
-        public IActionResult GetDeliveryById(int id)
+        public async Task<IActionResult> GetDeliveryById(int id)
         {
             if (id <= 0)
             {
-                return BadRequest(new
-                {
-                    message = "Invalid delivery ID"
-                });
+                return BadRequest(new { message = "Invalid delivery ID." });
             }
 
-            // TODO:
-            // Identify Supplier from JWT.
-            // Check order belongs to Supplier.
-            // Fetch delivery details.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Get delivery details");
+            var delivery = await _deliveryService.GetDeliveryByIdAsync(id, supplierId.Value);
+            if (delivery == null)
+            {
+                return NotFound(new { message = "Delivery record not found." });
+            }
+
+            return Ok(delivery);
         }
 
-        // PATCH: api/deliveries/1/status
-        // SUPPLIER ONLY
         [HttpPatch("{id:int}/status")]
-        public IActionResult UpdateDeliveryStatus(
+        public async Task<IActionResult> UpdateDeliveryStatus(
             int id,
             [FromBody] DispatchOrderDto dto)
         {
             if (id <= 0)
             {
-                return BadRequest(new
-                {
-                    message = "Invalid delivery ID"
-                });
+                return BadRequest(new { message = "Invalid delivery ID." });
             }
 
-            // DTO validation is automatic.
-            //
-            // TODO:
-            // Identify Supplier from JWT.
-            // Verify order belongs to Supplier.
-            // Check current delivery status.
-            // Validate allowed status transitions.
-            // Prevent changes after Delivered.
-            // Call FarmerIntegrationService.
-            // Update delivery status.
-            // Record dispatch information.
-            // Notify Farmer.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Update delivery status");
-        }
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var result = await _deliveryService.UpdateDeliveryStatusAsync(id, supplierId.Value, dto, token);
 
-        private IActionResult NotReady(string operation)
-        {
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = operation +
-                        " service is not connected yet.",
-                    success = false,
-                    updated = false,
-                    savedToDatabase = false
-                });
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return Ok(new
+            {
+                message = result.Message,
+                delivery = result.Data
+            });
         }
     }
 }

@@ -1,9 +1,7 @@
-﻿
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OfficerService.DTOs;
-using System.Linq;
+using OfficerService.Services;
 
 namespace OfficerService.Controllers
 {
@@ -12,76 +10,102 @@ namespace OfficerService.Controllers
     [Authorize(Roles = "Officer")]
     public class VerificationsController : ControllerBase
     {
-        // GET: api/verifications/requests
+        private readonly IVerificationService _verificationService;
+
+        public VerificationsController(IVerificationService verificationService)
+        {
+            _verificationService = verificationService;
+        }
+
+        private int? GetOfficerId()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
+
         [HttpGet("requests")]
-        public IActionResult GetAssignedRequests()
+        public async Task<IActionResult> GetAssignedRequests()
         {
-            // TODO:
-            // 1. Get Officer ID from JWT.
-            // 2. Fetch requests assigned to Officer.
-            // 3. Sort newest first.
-            // 4. Return List<VerificationRequestDto>.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get verification requests");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var requests = await _verificationService.GetAssignedRequestsAsync(officerId.Value, token);
+            return Ok(requests);
         }
 
-        // GET: api/verifications/requests/1
         [HttpGet("requests/{id:int}")]
-        public IActionResult GetRequestDetails(int id)
+        public async Task<IActionResult> GetRequestDetails(int id)
         {
             if (id <= 0)
-                return BadRequest(new
-                {
-                    message = "Invalid request ID"
-                });
+            {
+                return BadRequest(new { message = "Invalid request ID" });
+            }
 
-            // TODO:
-            // Check request assigned to this Officer.
-            // Return VerificationRequestDto.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get request review details");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var request = await _verificationService.GetRequestDetailsAsync(officerId.Value, id, token);
+            if (request == null)
+            {
+                return NotFound(new { message = "Supply request not found." });
+            }
+
+            return Ok(request);
         }
 
-        // GET: api/verifications/quotations
         [HttpGet("quotations")]
-        public IActionResult GetAssignedQuotations()
+        public async Task<IActionResult> GetAssignedQuotations()
         {
-            // TODO:
-            // 1. Get Officer ID from JWT.
-            // 2. Find requests assigned to Officer.
-            // 3. Get quotations for those requests.
-            // 4. Sort newest first.
-            // 5. Return List<VerificationQuotationDto>.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get verification quotations");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var quotations = await _verificationService.GetAssignedQuotationsAsync(officerId.Value, token);
+            return Ok(quotations);
         }
 
-        // GET: api/verifications/quotations/1
         [HttpGet("quotations/{id:int}")]
-        public IActionResult GetQuotationDetails(int id)
+        public async Task<IActionResult> GetQuotationDetails(int id)
         {
             if (id <= 0)
-                return BadRequest(new
-                {
-                    message = "Invalid quotation ID"
-                });
+            {
+                return BadRequest(new { message = "Invalid quotation ID" });
+            }
 
-            // TODO:
-            // Verify quotation belongs to a request
-            // assigned to this Officer.
-            // Include requested quantity and
-            // other quotations for comparison.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Get quotation review details");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var quotation = await _verificationService.GetQuotationDetailsAsync(officerId.Value, id, token);
+            if (quotation == null)
+            {
+                return NotFound(new { message = "Quotation not found." });
+            }
+
+            return Ok(quotation);
         }
 
-        // GET: api/verifications/checklists
         [HttpGet("checklists")]
         public IActionResult GetChecklists()
         {
-            // These checklists are defined by
-            // the existing UI workflow.
-
             var requestChecks = new[]
             {
                 new
@@ -127,127 +151,109 @@ namespace OfficerService.Controllers
             });
         }
 
-        // POST: api/verifications/requests/1/decision
         [HttpPost("requests/{id:int}/decision")]
-        public IActionResult ReviewRequest(
-            int id,
-            [FromBody] VerificationDecisionDto dto)
+        public async Task<IActionResult> ReviewRequest(int id, [FromBody] VerificationDecisionDto dto)
         {
             if (id <= 0)
-                return BadRequest(new
-                {
-                    message = "Invalid request ID"
-                });
+            {
+                return BadRequest(new { message = "Invalid request ID" });
+            }
 
             var error = ValidateDecision(dto);
             if (error != null)
+            {
                 return error;
+            }
 
-            // TODO:
-            // 1. Get Officer ID from JWT.
-            // 2. Verify request is assigned to Officer.
-            // 3. Verify request status is Pending.
-            // 4. Verify compliance evidence.
-            // 5. Call verification business service.
-            // 6. Record Approved / Rejected decision.
-            // 7. Store Officer note and audit history.
-            // 8. Notify Farmer.
-            // 9. If rejected, close related quotations.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Review supply request");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var result = await _verificationService.ReviewRequestAsync(officerId.Value, id, dto, token);
+
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return Ok(new
+            {
+                message = result.Message,
+                decisionSaved = true
+            });
         }
 
-        // POST: api/verifications/quotations/1/decision
         [HttpPost("quotations/{id:int}/decision")]
-        public IActionResult ReviewQuotation(
-            int id,
-            [FromBody] VerificationDecisionDto dto)
+        public async Task<IActionResult> ReviewQuotation(int id, [FromBody] VerificationDecisionDto dto)
         {
             if (id <= 0)
-                return BadRequest(new
-                {
-                    message = "Invalid quotation ID"
-                });
+            {
+                return BadRequest(new { message = "Invalid quotation ID" });
+            }
 
             var error = ValidateDecision(dto);
             if (error != null)
+            {
                 return error;
+            }
 
-            // TODO:
-            // 1. Get Officer ID from JWT.
-            // 2. Find quotation and related request.
-            // 3. Verify request assigned to Officer.
-            // 4. Verify quotation status is Pending.
-            // 5. Verify compliance evidence.
-            // 6. Call verification business service.
-            // 7. Save decision, note and audit record.
-            // 8. Notify Supplier.
-            // 9. If approved, notify Farmer.
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
+            {
+                return Unauthorized(new { message = "Officer identity is missing." });
+            }
 
-            return NotReady("Review supplier quotation");
+            string? token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+            var result = await _verificationService.ReviewQuotationAsync(officerId.Value, id, dto, token);
+
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return Ok(new
+            {
+                message = result.Message,
+                decisionSaved = true
+            });
         }
 
-        // Check checklist and note validation
-        private IActionResult? ValidateDecision(
-            VerificationDecisionDto dto)
+        private IActionResult? ValidateDecision(VerificationDecisionDto dto)
         {
-            var selected = dto.PassedCheckIds
-                ?? new List<int>();
+            var selected = dto.PassedCheckIds ?? new List<int>();
 
-            // Only checklist IDs 1, 2, 3 are valid.
-            if (selected.Any(id => id < 1 || id > 3)
-                || selected.Distinct().Count() != selected.Count)
+            if (selected.Any(id => id < 1 || id > 3) || selected.Distinct().Count() != selected.Count)
             {
                 return BadRequest(new
                 {
-                    message =
-                        "Invalid or duplicate compliance check IDs."
+                    message = "Invalid or duplicate compliance check IDs."
                 });
             }
 
-            // Every check must be passed to approve.
             if (dto.Decision == "Approved")
             {
-                bool allPassed =
-                    selected.OrderBy(id => id)
-                    .SequenceEqual(new[] { 1, 2, 3 });
-
+                bool allPassed = selected.OrderBy(id => id).SequenceEqual(new[] { 1, 2, 3 });
                 if (!allPassed)
                 {
                     return BadRequest(new
                     {
-                        message =
-                            "All 3 compliance checks must pass before approval."
+                        message = "All 3 compliance checks must pass before approval."
                     });
                 }
             }
 
-            // Rejection must include an explanation.
-            if (dto.Decision == "Rejected"
-                && string.IsNullOrWhiteSpace(dto.Note))
+            if (dto.Decision == "Rejected" && string.IsNullOrWhiteSpace(dto.Note))
             {
                 return BadRequest(new
                 {
-                    message =
-                        "Officer note is required when rejecting."
+                    message = "Officer note is required when rejecting."
                 });
             }
 
             return null;
-        }
-
-        private IActionResult NotReady(string operation)
-        {
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = operation +
-                        " service is not connected yet.",
-                    success = false,
-                    decisionSaved = false,
-                    savedToDatabase = false
-                });
         }
     }
 }

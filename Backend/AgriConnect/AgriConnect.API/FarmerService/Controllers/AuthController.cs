@@ -1,7 +1,7 @@
-﻿
+﻿using FarmerService.DTOs;
+using FarmerService.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using FarmerService.DTOs;
 
 namespace FarmerService.Controllers
 {
@@ -9,40 +9,38 @@ namespace FarmerService.Controllers
     [Route("api/auth")]
     public class AuthController : ControllerBase
     {
+        private readonly IFarmerAuthService _authService;
+
+        public AuthController(IFarmerAuthService authService)
+        {
+            _authService = authService;
+        }
+
+        // POST: api/auth/register
+        [HttpPost("register")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Register([FromBody] RegisterFarmerDto dto)
+        {
+            var result = await _authService.RegisterAsync(dto);
+            return StatusCode(result.StatusCode, result.Payload);
+        }
+
         // POST: api/auth/login
         [HttpPost("login")]
-        public IActionResult Login([FromBody] LoginDto dto)
+        [AllowAnonymous]
+        public async Task<IActionResult> Login([FromBody] LoginDto dto)
         {
-            // DTO validation is automatic.
-            // Real password verification and OTP generation
-            // will be handled by AuthService.
-
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = "Login service is not connected yet.",
-                    authenticated = false,
-                    otpSent = false
-                });
+            var result = await _authService.LoginAsync(dto);
+            return StatusCode(result.StatusCode, result.Payload);
         }
 
         // POST: api/auth/verify-otp
         [HttpPost("verify-otp")]
-        public IActionResult VerifyOtp(
-            [FromBody] VerifyOtpDto dto)
+        [AllowAnonymous]
+        public async Task<IActionResult> VerifyOtp([FromBody] VerifyOtpDto dto)
         {
-            // Real OTP verification and JWT generation
-            // will be handled by AuthService.
-
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = "OTP verification service is not connected yet.",
-                    verified = false,
-                    authenticated = false
-                });
+            var result = await _authService.VerifyOtpAsync(dto);
+            return StatusCode(result.StatusCode, result.Payload);
         }
     }
 }

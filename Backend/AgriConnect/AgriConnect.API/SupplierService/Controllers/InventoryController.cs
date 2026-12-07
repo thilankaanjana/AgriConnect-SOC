@@ -1,9 +1,7 @@
-﻿
-using System.Collections.Generic;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Authorization;
 using SupplierService.DTOs;
+using SupplierService.Services;
 
 namespace SupplierService.Controllers
 {
@@ -11,157 +9,146 @@ namespace SupplierService.Controllers
     [Route("api/inventory")]
     public class InventoryController : ControllerBase
     {
-        // ---------------------------------
-        // 1. GET MY INVENTORY
-        // SUPPLIER ONLY
-        // GET: api/inventory
-        // ---------------------------------
+        private readonly IInventoryService _inventoryService;
+
+        public InventoryController(IInventoryService inventoryService)
+        {
+            _inventoryService = inventoryService;
+        }
+
+        private int? GetSupplierId()
+        {
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
+            {
+                return id;
+            }
+            return null;
+        }
 
         [HttpGet]
         [Authorize(Roles = "Supplier")]
-        public IActionResult GetMyInventory()
+        public async Task<IActionResult> GetMyInventory()
         {
-            // TODO:
-            // 1. Get SupplierId from JWT "sub".
-            // 2. Call InventoryService.
-            // 3. Get only this supplier's items.
-            // 4. Return List<InventoryItemDto>.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Get supplier inventory");
+            var items = await _inventoryService.GetMyInventoryAsync(supplierId.Value);
+            return Ok(items);
         }
-
-        // ---------------------------------
-        // 2. GET INVENTORY ITEM BY ID
-        // SUPPLIER ONLY
-        // GET: api/inventory/1
-        // ---------------------------------
 
         [HttpGet("{id:int}")]
         [Authorize(Roles = "Supplier")]
-        public IActionResult GetInventoryById(int id)
+        public async Task<IActionResult> GetInventoryById(int id)
         {
             if (id <= 0)
             {
-                return BadRequest(new
-                {
-                    message = "Invalid inventory item ID"
-                });
+                return BadRequest(new { message = "Invalid inventory item ID." });
             }
 
-            // TODO:
-            // Check ownership using JWT SupplierId.
-            // Return matching InventoryItemDto.
-            // Return 404 if item is not owned.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Get inventory item");
+            var item = await _inventoryService.GetInventoryByIdAsync(id, supplierId.Value);
+            if (item == null)
+            {
+                return NotFound(new { message = "Inventory item not found." });
+            }
+
+            return Ok(item);
         }
-
-        // ---------------------------------
-        // 3. CREATE INVENTORY ITEM
-        // SUPPLIER ONLY
-        // POST: api/inventory
-        // ---------------------------------
 
         [HttpPost]
         [Authorize(Roles = "Supplier")]
-        public IActionResult CreateInventory(
-            [FromBody] CreateInventoryItemDto dto)
+        public async Task<IActionResult> CreateInventory([FromBody] CreateInventoryItemDto dto)
         {
-            // TODO:
-            // 1. Get SupplierId from JWT.
-            // 2. Call InventoryService.
-            // 3. Save inventory item.
-            // 4. Record initial stock movement.
-            // 5. Return 201 Created.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Create inventory item");
+            var result = await _inventoryService.CreateInventoryAsync(supplierId.Value, dto);
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return CreatedAtAction(nameof(GetInventoryById), new { id = result.Data!.Id }, result.Data);
         }
-
-        // ---------------------------------
-        // 4. UPDATE INVENTORY ITEM
-        // SUPPLIER ONLY
-        // PUT: api/inventory/1
-        // ---------------------------------
 
         [HttpPut("{id:int}")]
         [Authorize(Roles = "Supplier")]
-        public IActionResult UpdateInventory(
-            int id,
-            [FromBody] UpdateInventoryItemDto dto)
+        public async Task<IActionResult> UpdateInventory(int id, [FromBody] UpdateInventoryItemDto dto)
         {
             if (id <= 0)
             {
-                return BadRequest(new
-                {
-                    message = "Invalid inventory item ID"
-                });
+                return BadRequest(new { message = "Invalid inventory item ID." });
             }
 
-            // TODO:
-            // 1. Check Supplier ownership.
-            // 2. Update Qty and Price.
-            // 3. Record stock movement.
-            // 4. Return updated InventoryItemDto.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Update inventory item");
+            var result = await _inventoryService.UpdateInventoryAsync(id, supplierId.Value, dto);
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return Ok(result.Data);
         }
-
-        // ---------------------------------
-        // 5. DELETE INVENTORY ITEM
-        // SUPPLIER ONLY
-        // DELETE: api/inventory/1
-        // ---------------------------------
 
         [HttpDelete("{id:int}")]
         [Authorize(Roles = "Supplier")]
-        public IActionResult DeleteInventory(int id)
+        public async Task<IActionResult> DeleteInventory(int id)
         {
             if (id <= 0)
             {
-                return BadRequest(new
-                {
-                    message = "Invalid inventory item ID"
-                });
+                return BadRequest(new { message = "Invalid inventory item ID." });
             }
 
-            // TODO:
-            // Check Supplier ownership.
-            // Delete using InventoryService.
-            // Return 204 No Content.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Delete inventory item");
+            var result = await _inventoryService.DeleteInventoryAsync(id, supplierId.Value);
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new { message = result.Message });
+            }
+
+            return NoContent();
         }
-
-        // ---------------------------------
-        // 6. GET STOCK MOVEMENT HISTORY
-        // SUPPLIER ONLY
-        // GET: api/inventory/stock-history
-        // ---------------------------------
 
         [HttpGet("stock-history")]
         [Authorize(Roles = "Supplier")]
-        public IActionResult GetStockHistory()
+        public async Task<IActionResult> GetStockHistory()
         {
-            // TODO:
-            // 1. Identify Supplier from JWT.
-            // 2. Get Supplier stock movements.
-            // 3. Return List<StockMovementDto>.
+            int? supplierId = GetSupplierId();
+            if (!supplierId.HasValue)
+            {
+                return Unauthorized(new { message = "Supplier identity is missing." });
+            }
 
-            return NotReady("Get stock history");
+            var history = await _inventoryService.GetStockHistoryAsync(supplierId.Value);
+            return Ok(history);
         }
-
-        // ---------------------------------
-        // 7. FARMER SUPPLIER STOCK SEARCH
-        // FARMER ONLY
-        // GET: api/inventory/supplier-stock
-        // ---------------------------------
 
         [HttpGet("supplier-stock")]
         [Authorize(Roles = "Farmer")]
-        [ProducesResponseType(
-            typeof(List<SupplierStockItemDto>),
-            StatusCodes.Status200OK)]
-        public IActionResult GetSupplierStock(
+        [ProducesResponseType(typeof(List<SupplierStockItemDto>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetSupplierStock(
             [FromQuery] string? search = null,
             [FromQuery] string? district = null)
         {
@@ -170,75 +157,16 @@ namespace SupplierService.Controllers
 
             if (search.Length > 100)
             {
-                return BadRequest(new
-                {
-                    message =
-                        "Search must not exceed 100 characters."
-                });
+                return BadRequest(new { message = "Search must not exceed 100 characters." });
             }
 
             if (district.Length > 100)
             {
-                return BadRequest(new
-                {
-                    message =
-                        "District must not exceed 100 characters."
-                });
+                return BadRequest(new { message = "District must not exceed 100 characters." });
             }
 
-            // TODO: Business Logic integration
-            //
-            // 1. Call InventoryService.
-            //
-            // 2. Get inventory of ALL suppliers
-            //    whose account Status == Active.
-            //
-            // 3. Include supplier details:
-            //    Supplier name
-            //    District
-            //    Contact
-            //
-            // 4. Search by Item or Supplier name.
-            //    Search should be case-insensitive.
-            //
-            // 5. Apply District filter when given.
-            //
-            // 6. Calculate Level:
-            //    Qty <= 0  : Out of stock
-            //    Qty <= 20 : Low stock
-            //    Qty > 20  : In stock
-            //
-            // 7. Include zero-stock items
-            //    to match the current UI.
-            //
-            // 8. Sort by Item name ascending.
-            //
-            // 9. Return List<SupplierStockItemDto>.
-            //
-            // Never let the client supply
-            // or modify SupplierId here.
-            //
-            // Do not return passwords
-            // or other private account data.
-
-            return NotReady("Get supplier stock");
-        }
-
-        // ---------------------------------
-        // TEMPORARY RESPONSE
-        // ---------------------------------
-
-        private IActionResult NotReady(string operation)
-        {
-            return StatusCode(
-                StatusCodes.Status501NotImplemented,
-                new
-                {
-                    message = operation +
-                        " service is not connected yet.",
-                    success = false,
-                    savedToDatabase = false
-                });
+            var stock = await _inventoryService.GetSupplierStockForFarmersAsync(search, district);
+            return Ok(stock);
         }
     }
 }

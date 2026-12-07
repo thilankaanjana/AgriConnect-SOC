@@ -1,13 +1,7 @@
-﻿
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Security.Claims;
-
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-
 using OfficerService.DTOs;
+using OfficerService.Services;
 
 namespace OfficerService.Controllers
 {
@@ -15,77 +9,28 @@ namespace OfficerService.Controllers
     [Route("api/guidelines")]
     public class GuidelinesController : ControllerBase
     {
-        // Temporary in-memory storage.
-        // Business Logic + Database integration pending.
+        private readonly IGuidelineService _guidelineService;
 
-        private static readonly List<GuidelineRecord>
-            Guidelines = new();
-
-        private static readonly object Sync = new();
-
-        private static int NextId = 1;
-
-        private class GuidelineRecord
+        public GuidelinesController(IGuidelineService guidelineService)
         {
-            public int Id { get; set; }
-
-            public string OfficerId { get; set; } = "";
-
-            public string Title { get; set; } = "";
-
-            public string Author { get; set; } = "";
-
-            public string Text { get; set; } = "";
-
-            public DateTime Created { get; set; }
+            _guidelineService = guidelineService;
         }
 
-        // ---------------------------------
-        // GET OFFICER ID FROM JWT
-        // ---------------------------------
-
-        private string? GetOfficerId()
+        private int? GetOfficerId()
         {
-            return User.FindFirst("sub")?.Value;
-        }
-
-        private string GetOfficerName()
-        {
-            return User.FindFirst("name")?.Value
-                ?? User.FindFirst(ClaimTypes.Name)?.Value
-                ?? "Officer";
-        }
-
-        // ---------------------------------
-        // CONVERT RECORD TO DTO
-        // ---------------------------------
-
-        private static GuidelineDto ToDto(
-            GuidelineRecord guideline)
-        {
-            return new GuidelineDto
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0)
             {
-                Id = guideline.Id,
-                Title = guideline.Title,
-                Author = guideline.Author,
-                Date = guideline.Created.ToString("yyyy-MM-dd"),
-                Text = guideline.Text
-            };
+                return id;
+            }
+            return null;
         }
-
-        // ---------------------------------
-        // 1. GET ALL PUBLIC GUIDELINES
-        // GET: api/guidelines
-        // GET: api/guidelines?limit=4
-        // ---------------------------------
 
         [HttpGet]
         [AllowAnonymous]
-        public IActionResult GetGuidelines(
-            [FromQuery] int? limit = null)
+        public async Task<IActionResult> GetGuidelines([FromQuery] int? limit = null)
         {
-            if (limit.HasValue &&
-                (limit.Value < 1 || limit.Value > 100))
+            if (limit.HasValue && (limit.Value < 1 || limit.Value > 100))
             {
                 return BadRequest(new
                 {
@@ -93,60 +38,32 @@ namespace OfficerService.Controllers
                 });
             }
 
-            lock (Sync)
-            {
-                var query = Guidelines
-                    .OrderByDescending(g => g.Created)
-                    .ThenByDescending(g => g.Id);
-
-                var result = limit.HasValue
-                    ? query.Take(limit.Value)
-                        .Select(ToDto).ToList()
-                    : query.Select(ToDto).ToList();
-
-                return Ok(result);
-            }
+            var result = await _guidelineService.GetGuidelinesAsync(limit);
+            return Ok(result);
         }
-
-        // ---------------------------------
-        // 2. GET GUIDELINE DETAILS
-        // GET: api/guidelines/1
-        // ---------------------------------
 
         [HttpGet("{id:int}")]
         [AllowAnonymous]
-        public IActionResult GetGuidelineById(int id)
+        public async Task<IActionResult> GetGuidelineById(int id)
         {
-            lock (Sync)
+            var guideline = await _guidelineService.GetGuidelineByIdAsync(id);
+            if (guideline == null)
             {
-                var guideline = Guidelines
-                    .FirstOrDefault(g => g.Id == id);
-
-                if (guideline == null)
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message = "Guideline not found."
-                    });
-                }
-
-                return Ok(ToDto(guideline));
+                    message = "Guideline not found."
+                });
             }
-        }
 
-        // ---------------------------------
-        // 3. CREATE GUIDELINE
-        // POST: api/guidelines
-        // ---------------------------------
+            return Ok(guideline);
+        }
 
         [HttpPost]
         [Authorize(Roles = "Officer")]
-        public IActionResult PublishGuideline(
-            [FromBody] CreateGuidelineDto dto)
+        public async Task<IActionResult> PublishGuideline([FromBody] CreateGuidelineDto dto)
         {
-            var officerId = GetOfficerId();
-
-            if (string.IsNullOrWhiteSpace(officerId))
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
             {
                 return Unauthorized(new
                 {
@@ -154,8 +71,7 @@ namespace OfficerService.Controllers
                 });
             }
 
-            if (string.IsNullOrWhiteSpace(dto.Title) ||
-                string.IsNullOrWhiteSpace(dto.Text))
+            if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.Text))
             {
                 return BadRequest(new
                 {
@@ -163,46 +79,24 @@ namespace OfficerService.Controllers
                 });
             }
 
-            lock (Sync)
+            var result = await _guidelineService.PublishGuidelineAsync(officerId.Value, dto);
+            if (!result.Success)
             {
-                var guideline = new GuidelineRecord
-                {
-                    Id = NextId++,
-
-                    OfficerId = officerId,
-
-                    Author = GetOfficerName(),
-
-                    Title = dto.Title.Trim(),
-
-                    Text = dto.Text.Trim(),
-
-                    Created = DateTime.UtcNow
-                };
-
-                Guidelines.Add(guideline);
-
-                return CreatedAtAction(
-                    nameof(GetGuidelineById),
-                    new { id = guideline.Id },
-                    ToDto(guideline));
+                return StatusCode(result.StatusCode, new { message = result.Message });
             }
-        }
 
-        // ---------------------------------
-        // 4. EDIT GUIDELINE - NEW
-        // PUT: api/guidelines/1
-        // ---------------------------------
+            return CreatedAtAction(
+                nameof(GetGuidelineById),
+                new { id = result.Data!.Id },
+                result.Data);
+        }
 
         [HttpPut("{id:int}")]
         [Authorize(Roles = "Officer")]
-        public IActionResult UpdateGuideline(
-            int id,
-            [FromBody] CreateGuidelineDto dto)
+        public async Task<IActionResult> UpdateGuideline(int id, [FromBody] CreateGuidelineDto dto)
         {
-            var officerId = GetOfficerId();
-
-            if (string.IsNullOrWhiteSpace(officerId))
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
             {
                 return Unauthorized(new
                 {
@@ -210,8 +104,7 @@ namespace OfficerService.Controllers
                 });
             }
 
-            if (string.IsNullOrWhiteSpace(dto.Title) ||
-                string.IsNullOrWhiteSpace(dto.Text))
+            if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.Text))
             {
                 return BadRequest(new
                 {
@@ -219,48 +112,25 @@ namespace OfficerService.Controllers
                 });
             }
 
-            lock (Sync)
+            var result = await _guidelineService.UpdateGuidelineAsync(id, officerId.Value, dto);
+            if (!result.Success)
             {
-                var guideline = Guidelines
-                    .FirstOrDefault(g =>
-                        g.Id == id &&
-                        g.OfficerId == officerId);
-
-                if (guideline == null)
-                {
-                    return NotFound(new
-                    {
-                        message =
-                            "Guideline not found or you are not its owner."
-                    });
-                }
-
-                guideline.Title = dto.Title.Trim();
-
-                guideline.Text = dto.Text.Trim();
-
-                // Keep original Author and Created date.
-
-                return Ok(new
-                {
-                    message = "Guideline updated successfully.",
-                    guideline = ToDto(guideline)
-                });
+                return StatusCode(result.StatusCode, new { message = result.Message });
             }
-        }
 
-        // ---------------------------------
-        // 5. DELETE GUIDELINE - NEW
-        // DELETE: api/guidelines/1
-        // ---------------------------------
+            return Ok(new
+            {
+                message = result.Message,
+                guideline = result.Data
+            });
+        }
 
         [HttpDelete("{id:int}")]
         [Authorize(Roles = "Officer")]
-        public IActionResult DeleteGuideline(int id)
+        public async Task<IActionResult> DeleteGuideline(int id)
         {
-            var officerId = GetOfficerId();
-
-            if (string.IsNullOrWhiteSpace(officerId))
+            int? officerId = GetOfficerId();
+            if (!officerId.HasValue)
             {
                 return Unauthorized(new
                 {
@@ -268,26 +138,13 @@ namespace OfficerService.Controllers
                 });
             }
 
-            lock (Sync)
+            var result = await _guidelineService.DeleteGuidelineAsync(id, officerId.Value);
+            if (!result.Success)
             {
-                var guideline = Guidelines
-                    .FirstOrDefault(g =>
-                        g.Id == id &&
-                        g.OfficerId == officerId);
-
-                if (guideline == null)
-                {
-                    return NotFound(new
-                    {
-                        message =
-                            "Guideline not found or you are not its owner."
-                    });
-                }
-
-                Guidelines.Remove(guideline);
-
-                return NoContent();
+                return StatusCode(result.StatusCode, new { message = result.Message });
             }
+
+            return NoContent();
         }
     }
 }
