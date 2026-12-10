@@ -29,6 +29,7 @@ namespace SupplierService.Services
             {
                 Id = q.QuotationId,
                 RequestId = q.RequestId,
+                SupplierId = q.SupplierId,
                 RefNo = $"QUO{q.QuotationId}",
                 RequestRef = $"REQ{q.RequestId}",
                 ItemText = itemText,

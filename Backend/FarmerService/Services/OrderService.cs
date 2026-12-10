@@ -132,7 +132,7 @@ namespace FarmerService.Services
                         supplierId = supProp.GetInt32();
                     }
 
-                    if (root.TryGetProperty("quotedPrice", out var priceProp))
+                    if (root.TryGetProperty("price", out var priceProp) || root.TryGetProperty("quotedPrice", out priceProp))
                     {
                         quotedPrice = priceProp.GetDecimal();
                     }
@@ -157,6 +157,25 @@ namespace FarmerService.Services
 
             _context.OrderInfos.Add(order);
             await _context.SaveChangesAsync();
+
+            // tell SupplierService to create the delivery row
+            try
+            {
+                var supplierClient = _httpClientFactory.CreateClient("SupplierService");
+                if (!string.IsNullOrWhiteSpace(bearerToken))
+                {
+                    supplierClient.DefaultRequestHeaders.Authorization =
+                        new AuthenticationHeaderValue("Bearer", bearerToken);
+                }
+                var body = new StringContent(
+                    JsonSerializer.Serialize(new { quotationId = dto.QuotationId, orderId = order.OrderId }),
+                    System.Text.Encoding.UTF8, "application/json");
+                await supplierClient.PostAsync("api/deliveries/from-order", body);
+            }
+            catch
+            {
+                // order is saved even if SupplierService is offline
+            }
 
             order.Request = request;
             return (true, 201, "Order confirmed successfully.", MapToDto(order));
