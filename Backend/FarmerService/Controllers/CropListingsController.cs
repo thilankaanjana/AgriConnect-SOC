@@ -1,662 +1,155 @@
-﻿
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
-
-using FarmerService.DTOs;
+﻿using System.Globalization;
+using FarmerService.Data;
+using FarmerService.Models;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace FarmerService.Controllers
 {
+    // Database-backed crop listings (farmer_db.croplisting). Replaces the old in-memory version.
     [ApiController]
     [Route("api/crops")]
     [Authorize(Roles = "Farmer")]
     public class CropListingsController : ControllerBase
     {
-        // Temporary storage.
-        // Business Logic + Database integration pending.
+        private readonly FarmerDbContext _context;
+        public CropListingsController(FarmerDbContext context) { _context = context; }
 
-        private static readonly List<CropRecord> Crops = new();
-        private static readonly object Sync = new();
-        private static int NextId = 1;
-
-        private class CropRecord
+        public class CropInputDto
         {
-            public int Id { get; set; }
-
-            public int FarmerId { get; set; }
-
-            public string Farmer { get; set; } = "";
-
             public string Name { get; set; } = "";
-
-            // STEP 77 - NEW CATEGORY FIELD
-            // Matches the current UI category logic.
-            public string Category
-            {
-                get
-                {
-                    string n = (Name ?? "").ToLowerInvariant();
-
-                    if (n.Contains("rice") ||
-                        n.Contains("paddy"))
-                    {
-                        return "Grains";
-                    }
-
-                    if (n.Contains("strawberr") ||
-                        n.Contains("apple") ||
-                        n.Contains("blueberr") ||
-                        n.Contains("peach"))
-                    {
-                        return "Fruits";
-                    }
-
-                    return "Vegetables";
-                }
-            }
-
             public string Qty { get; set; } = "";
-
             public decimal Price { get; set; }
-
-            public string Tag { get; set; } = "";
-
+            public string? Tag { get; set; }
             public string Location { get; set; } = "";
-
             public string Contact { get; set; } = "";
-
-            public string Status { get; set; } = "Available";
-
-            public byte[]? Photo { get; set; }
-
-            public string PhotoType { get; set; } = "";
-
-            public DateTime Created { get; set; }
+            public string? Photo { get; set; }
         }
 
-        // -------------------------------------
-        // GET FARMER ID FROM JWT
-        // -------------------------------------
-
-        private int? GetFarmerId()
+        private int? FarmerId()
         {
-            string? idText =
-                User.FindFirst("sub")?.Value;
-
-            if (int.TryParse(idText, out int id) && id > 0)
-            {
-                return id;
-            }
-
-            return null;
+            return int.TryParse(User.FindFirst("sub")?.Value, out int id) && id > 0 ? id : (int?)null;
         }
 
-        private string GetFarmerName()
+        internal static object ToDto(Croplisting c)
         {
-            return User.FindFirst("name")?.Value
-                   ?? "Farmer";
-        }
-
-        // -------------------------------------
-        // RESPONSE FORMAT - UPDATED STEP 77
-        // -------------------------------------
-
-        private object ToResponse(CropRecord crop)
-        {
+            string farmer = c.Farmer != null ? (c.Farmer.FirstName + " " + c.Farmer.LastName).Trim() : "";
             return new
             {
-                crop.Id,
-                crop.FarmerId,
-                crop.Farmer,
-                crop.Name,
-
-                // New UI-compatible field
-                crop.Category,
-
-                crop.Qty,
-                crop.Price,
-                crop.Tag,
-                crop.Location,
-                crop.Contact,
-                crop.Status,
-                crop.Created,
-
-                ImageUrl = crop.Photo == null
-                    ? ""
-                    : $"{Request.Scheme}://{Request.Host}/api/crops/{crop.Id}/photo"
+                id = c.CropId,
+                farmerId = c.FarmerId,
+                farmer = farmer,
+                name = c.CropName,
+                qty = string.IsNullOrWhiteSpace(c.QtyText)
+                    ? c.AvailableQty.ToString("0.##", CultureInfo.InvariantCulture) + " " + c.Unit
+                    : c.QtyText,
+                price = c.UnitPrice,
+                location = c.Location ?? "",
+                contact = c.ContactNo ?? "",
+                photo = c.CropImage ?? "",
+                tag = c.QualityLabel == "None" ? "" : c.QualityLabel,
+                status = c.Status,
+                created = c.CreatedAt
             };
         }
 
-        // -------------------------------------
-        // VALIDATE CROP DETAILS
-        // -------------------------------------
-
-        private static string? ValidateCrop(CreateCropDto dto)
+        private static string? Validate(CropInputDto d)
         {
-            if (string.IsNullOrWhiteSpace(dto.Name))
-            {
-                return "Crop name is required.";
-            }
-
-            if (string.IsNullOrWhiteSpace(dto.Qty))
-            {
-                return "Quantity is required.";
-            }
-
-            if (dto.Price < 1)
-            {
-                return "Price must be at least Rs. 1.";
-            }
-
-            if (string.IsNullOrWhiteSpace(dto.Location))
-            {
-                return "Location is required.";
-            }
-
-            if (string.IsNullOrWhiteSpace(dto.Contact))
-            {
-                return "Contact number is required.";
-            }
-
-            if (!string.IsNullOrEmpty(dto.Tag) &&
-                dto.Tag != "Organic" &&
-                dto.Tag != "Pesticide-free")
-            {
-                return "Invalid quality label.";
-            }
-
+            if (string.IsNullOrWhiteSpace(d.Name)) return "Crop name is required.";
+            if (string.IsNullOrWhiteSpace(d.Qty)) return "Quantity is required.";
+            if (d.Price < 1) return "Price must be at least Rs. 1.";
+            if (string.IsNullOrWhiteSpace(d.Location)) return "Location is required.";
+            if (string.IsNullOrWhiteSpace(d.Contact)) return "Contact number is required.";
+            if (!string.IsNullOrEmpty(d.Tag) && d.Tag != "Organic" && d.Tag != "Pesticide-free") return "Invalid quality label.";
             return null;
         }
 
-        // -------------------------------------
-        // VALIDATE AND READ PHOTO
-        // -------------------------------------
-
-        private static async Task<
-            (byte[]? Bytes, string Type, string? Error)>
-            ReadPhotoAsync(IFormFile? photo)
+        private static void Apply(Croplisting c, CropInputDto d)
         {
-            if (photo == null || photo.Length == 0)
-            {
-                return (null, "", null);
-            }
-
-            const long maxBytes = 3 * 1024 * 1024;
-
-            var allowedTypes = new Dictionary<string, string>
-            {
-                [".jpg"] = "image/jpeg",
-                [".jpeg"] = "image/jpeg",
-                [".png"] = "image/png",
-                [".webp"] = "image/webp"
-            };
-
-            string ext = Path.GetExtension(
-                photo.FileName).ToLowerInvariant();
-
-            if (!allowedTypes.TryGetValue(
-                    ext, out string? expectedType))
-            {
-                return (
-                    null,
-                    "",
-                    "Photo must be JPG, PNG or WEBP."
-                );
-            }
-
-            if (photo.Length > maxBytes)
-            {
-                return (
-                    null,
-                    "",
-                    "Photo size must not exceed 3 MB."
-                );
-            }
-
-            if (!string.Equals(
-                    photo.ContentType,
-                    expectedType,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return (
-                    null,
-                    "",
-                    "Photo content type is invalid."
-                );
-            }
-
-            using var stream = new MemoryStream();
-
-            await photo.CopyToAsync(stream);
-
-            byte[] bytes = stream.ToArray();
-
-            bool validSignature = expectedType switch
-            {
-                "image/jpeg" =>
-                    bytes.Length >= 3 &&
-                    bytes[0] == 0xFF &&
-                    bytes[1] == 0xD8 &&
-                    bytes[2] == 0xFF,
-
-                "image/png" =>
-                    bytes.Length >= 8 &&
-                    bytes[0] == 0x89 &&
-                    bytes[1] == 0x50 &&
-                    bytes[2] == 0x4E &&
-                    bytes[3] == 0x47 &&
-                    bytes[4] == 0x0D &&
-                    bytes[5] == 0x0A &&
-                    bytes[6] == 0x1A &&
-                    bytes[7] == 0x0A,
-
-                "image/webp" =>
-                    bytes.Length >= 12 &&
-                    bytes[0] == 'R' &&
-                    bytes[1] == 'I' &&
-                    bytes[2] == 'F' &&
-                    bytes[3] == 'F' &&
-                    bytes[8] == 'W' &&
-                    bytes[9] == 'E' &&
-                    bytes[10] == 'B' &&
-                    bytes[11] == 'P',
-
-                _ => false
-            };
-
-            if (!validSignature)
-            {
-                return (
-                    null,
-                    "",
-                    "Uploaded file is not a valid image format."
-                );
-            }
-
-            return (bytes, expectedType, null);
+            var m = System.Text.RegularExpressions.Regex.Match(d.Qty.Trim(), @"^\s*([0-9]*\.?[0-9]+)\s*([A-Za-z]*)");
+            decimal amount = 0;
+            if (m.Success) decimal.TryParse(m.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out amount);
+            string unit = m.Success && m.Groups[2].Value.Length > 0 ? m.Groups[2].Value : "kg";
+            string qty = amount.ToString("0.##", CultureInfo.InvariantCulture) + " " + unit;
+            c.CropName = d.Name.Trim();
+            c.AvailableQty = amount;
+            c.Unit = unit;
+            c.QtyText = qty;
+            c.UnitPrice = d.Price;
+            c.QualityLabel = string.IsNullOrEmpty(d.Tag) ? "None" : d.Tag;
+            c.Location = d.Location.Trim();
+            c.ContactNo = d.Contact.Trim();
+            if (!string.IsNullOrWhiteSpace(d.Photo)) c.CropImage = d.Photo;
         }
-
-        // -------------------------------------
-        // 1. GET PUBLIC CROPS
-        // GET: api/crops
-        // -------------------------------------
 
         [HttpGet]
-        [AllowAnonymous]
-        public IActionResult GetAll()
-        {
-            lock (Sync)
-            {
-                var crops = Crops
-                    .Where(c => c.Status == "Available")
-                    .OrderByDescending(c => c.Id)
-                    .Select(ToResponse)
-                    .ToList();
-
-                return Ok(crops);
-            }
-        }
-
-        // -------------------------------------
-        // 2. GET MY CROPS
-        // GET: api/crops/my
-        // -------------------------------------
-
         [HttpGet("my")]
-        public IActionResult GetMyCrops()
+        public async Task<IActionResult> GetMine()
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var myCrops = Crops
-                    .Where(c =>
-                        c.FarmerId == farmerId.Value)
-                    .OrderByDescending(c => c.Id)
-                    .Select(ToResponse)
-                    .ToList();
-
-                return Ok(myCrops);
-            }
+            int? id = FarmerId();
+            if (!id.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var list = await _context.Croplistings.Include(c => c.Farmer)
+                .Where(c => c.FarmerId == id.Value).OrderByDescending(c => c.CropId).ToListAsync();
+            return Ok(list.Select(ToDto));
         }
-
-        // -------------------------------------
-        // 3. GET CROP DETAILS
-        // GET: api/crops/1
-        // -------------------------------------
-
-        [HttpGet("{id:int}")]
-        [AllowAnonymous]
-        public IActionResult GetById(int id)
-        {
-            lock (Sync)
-            {
-                var crop = Crops.FirstOrDefault(
-                    c => c.Id == id &&
-                         c.Status == "Available");
-
-                if (crop == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Available crop not found."
-                    });
-                }
-
-                return Ok(ToResponse(crop));
-            }
-        }
-
-        // -------------------------------------
-        // 4. GET CROP PHOTO
-        // GET: api/crops/1/photo
-        // -------------------------------------
-
-        [HttpGet("{id:int}/photo")]
-        [AllowAnonymous]
-        public IActionResult GetPhoto(int id)
-        {
-            lock (Sync)
-            {
-                var crop = Crops.FirstOrDefault(
-                    c => c.Id == id);
-
-                if (crop == null || crop.Photo == null)
-                {
-                    return NotFound();
-                }
-
-                return File(
-                    crop.Photo,
-                    crop.PhotoType
-                );
-            }
-        }
-
-        // -------------------------------------
-        // 5. CREATE CROP
-        // POST: api/crops
-        // -------------------------------------
 
         [HttpPost]
-        [Consumes("multipart/form-data")]
-        public async Task<IActionResult> CreateCrop(
-            [FromForm] CreateCropDto dto)
+        public async Task<IActionResult> Create([FromBody] CropInputDto dto)
         {
-            int? farmerId = GetFarmerId();
+            int? id = FarmerId();
+            if (!id.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            string? error = Validate(dto);
+            if (error != null) return BadRequest(new { message = error });
 
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            string? error = ValidateCrop(dto);
-
-            if (error != null)
-            {
-                return BadRequest(new
-                {
-                    message = error
-                });
-            }
-
-            var photoResult =
-                await ReadPhotoAsync(dto.Photo);
-
-            if (photoResult.Error != null)
-            {
-                return BadRequest(new
-                {
-                    message = photoResult.Error
-                });
-            }
-
-            lock (Sync)
-            {
-                var crop = new CropRecord
-                {
-                    Id = NextId++,
-
-                    FarmerId = farmerId.Value,
-
-                    Farmer = GetFarmerName(),
-
-                    Name = dto.Name.Trim(),
-
-                    Qty = dto.Qty.Trim(),
-
-                    Price = dto.Price,
-
-                    Tag = dto.Tag ?? "",
-
-                    Location = dto.Location.Trim(),
-
-                    Contact = dto.Contact.Trim(),
-
-                    Photo = photoResult.Bytes,
-
-                    PhotoType = photoResult.Type,
-
-                    Status = "Available",
-
-                    Created = DateTime.UtcNow
-                };
-
-                Crops.Add(crop);
-
-                return CreatedAtAction(
-                    nameof(GetById),
-                    new { id = crop.Id },
-                    ToResponse(crop)
-                );
-            }
+            var c = new Croplisting { FarmerId = id.Value, Status = "Available", CreatedAt = DateTime.UtcNow };
+            Apply(c, dto);
+            _context.Croplistings.Add(c);
+            await _context.SaveChangesAsync();
+            return StatusCode(201, ToDto(c));
         }
-
-        // -------------------------------------
-        // 6. UPDATE CROP
-        // PUT: api/crops/1
-        // -------------------------------------
 
         [HttpPut("{id:int}")]
-        [Consumes("multipart/form-data")]
-        public async Task<IActionResult> UpdateCrop(
-            int id,
-            [FromForm] CreateCropDto dto)
+        public async Task<IActionResult> Update(int id, [FromBody] CropInputDto dto)
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            string? error = ValidateCrop(dto);
-
-            if (error != null)
-            {
-                return BadRequest(new
-                {
-                    message = error
-                });
-            }
-
-            var photoResult =
-                await ReadPhotoAsync(dto.Photo);
-
-            if (photoResult.Error != null)
-            {
-                return BadRequest(new
-                {
-                    message = photoResult.Error
-                });
-            }
-
-            lock (Sync)
-            {
-                var crop = Crops.FirstOrDefault(
-                    c => c.Id == id &&
-                         c.FarmerId == farmerId.Value);
-
-                if (crop == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Crop listing not found."
-                    });
-                }
-
-                crop.Name = dto.Name.Trim();
-
-                crop.Qty = dto.Qty.Trim();
-
-                crop.Price = dto.Price;
-
-                crop.Tag = dto.Tag ?? "";
-
-                crop.Location = dto.Location.Trim();
-
-                crop.Contact = dto.Contact.Trim();
-
-                // New photo uploaded:
-                // Replace old photo.
-                //
-                // No new photo uploaded:
-                // Keep existing photo.
-
-                if (photoResult.Bytes != null)
-                {
-                    crop.Photo = photoResult.Bytes;
-
-                    crop.PhotoType = photoResult.Type;
-                }
-
-                return Ok(new
-                {
-                    message = "Crop listing updated.",
-                    crop = ToResponse(crop)
-                });
-            }
+            int? fid = FarmerId();
+            if (!fid.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            string? error = Validate(dto);
+            if (error != null) return BadRequest(new { message = error });
+            var c = await _context.Croplistings.FirstOrDefaultAsync(x => x.CropId == id && x.FarmerId == fid.Value);
+            if (c == null) return NotFound(new { message = "Crop listing not found." });
+            Apply(c, dto);
+            await _context.SaveChangesAsync();
+            return Ok(ToDto(c));
         }
 
-        // -------------------------------------
-        // 7. MARK CROP SOLD OUT
-        // PUT: api/crops/1/sold-out
-        // -------------------------------------
+        private async Task<IActionResult> SetStatus(int id, string status)
+        {
+            int? fid = FarmerId();
+            if (!fid.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var c = await _context.Croplistings.FirstOrDefaultAsync(x => x.CropId == id && x.FarmerId == fid.Value);
+            if (c == null) return NotFound(new { message = "Crop listing not found." });
+            c.Status = status;
+            await _context.SaveChangesAsync();
+            return Ok(ToDto(c));
+        }
 
         [HttpPut("{id:int}/sold-out")]
-        public IActionResult MarkSoldOut(int id)
-        {
-            return ChangeStatus(id, "Sold Out");
-        }
-
-        // -------------------------------------
-        // 8. RELIST CROP
-        // PUT: api/crops/1/relist
-        // -------------------------------------
+        public Task<IActionResult> SoldOut(int id) { return SetStatus(id, "Sold Out"); }
 
         [HttpPut("{id:int}/relist")]
-        public IActionResult Relist(int id)
-        {
-            return ChangeStatus(id, "Available");
-        }
-
-        // -------------------------------------
-        // CHANGE CROP STATUS
-        // -------------------------------------
-
-        private IActionResult ChangeStatus(
-            int id,
-            string status)
-        {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var crop = Crops.FirstOrDefault(
-                    c => c.Id == id &&
-                         c.FarmerId == farmerId.Value);
-
-                if (crop == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Crop listing not found."
-                    });
-                }
-
-                crop.Status = status;
-
-                return Ok(ToResponse(crop));
-            }
-        }
-
-        // -------------------------------------
-        // 9. DELETE CROP
-        // DELETE: api/crops/1
-        // -------------------------------------
+        public Task<IActionResult> Relist(int id) { return SetStatus(id, "Available"); }
 
         [HttpDelete("{id:int}")]
-        public IActionResult DeleteCrop(int id)
+        public async Task<IActionResult> Delete(int id)
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var crop = Crops.FirstOrDefault(
-                    c => c.Id == id &&
-                         c.FarmerId == farmerId.Value);
-
-                if (crop == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Crop listing not found."
-                    });
-                }
-
-                // TODO:
-                // Check linked Buyer Orders before
-                // deleting the crop from database.
-
-                Crops.Remove(crop);
-
-                return NoContent();
-            }
+            int? fid = FarmerId();
+            if (!fid.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var c = await _context.Croplistings.FirstOrDefaultAsync(x => x.CropId == id && x.FarmerId == fid.Value);
+            if (c == null) return NotFound(new { message = "Crop listing not found." });
+            _context.Croplistings.Remove(c);
+            await _context.SaveChangesAsync();
+            return NoContent();
         }
     }
 }

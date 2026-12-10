@@ -6,6 +6,7 @@ namespace SupplierService.DTOs
         public int Id { get; set; }
 
         public int RequestId { get; set; }
+        public int SupplierId { get; set; }
 
         public string RefNo { get; set; } = "";
 

@@ -1,409 +1,173 @@
-﻿
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Globalization;
-
+﻿using System.Globalization;
+using FarmerService.Data;
 using FarmerService.DTOs;
+using FarmerService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace FarmerService.Controllers
 {
+    // Database-backed version (replaces the old in-memory list).
     [ApiController]
     [Route("api/supply-requests")]
-    [Authorize(Roles = "Farmer")]
     public class SupplyRequestsController : ControllerBase
     {
-        // Temporary in-memory storage.
-        // Business Logic and Database integration pending.
+        private readonly ISupplyRequestService _service;
+        private readonly FarmerDbContext _context;
 
-        private static readonly List<RequestRecord> Requests = new();
-        private static readonly object Sync = new();
-        private static int NextId = 1;
-
-        private const string PendingStatus =
-            "Pending Verification";
-
-        private class RequestRecord
+        public SupplyRequestsController(ISupplyRequestService service, FarmerDbContext context)
         {
-            public int Id { get; set; }
-
-            public int FarmerId { get; set; }
-
-            public string RefNo { get; set; } = "";
-
-            public string ItemName { get; set; } = "";
-
-            public decimal Quantity { get; set; }
-
-            public string Unit { get; set; } = "";
-
-            public string District { get; set; } = "";
-
-            public string DeliveryLocation { get; set; } = "";
-
-            public DateTime PreferredDate { get; set; }
-
-            public DateTime Created { get; set; }
-
-            public string Status { get; set; } =
-                PendingStatus;
-
-            public int Quotes { get; set; }
-
-            public string Officer { get; set; } = "";
-
-            public string Note { get; set; } = "";
-
-            public string Advice { get; set; } = "";
+            _service = service;
+            _context = context;
         }
 
-        // GET FARMER ID FROM JWT
-
-        private int? GetFarmerId()
+        private int? GetUserId()
         {
-            string? idText =
-                User.FindFirst("sub")?.Value;
-
-            if (int.TryParse(idText, out int id) &&
-                id > 0)
-            {
-                return id;
-            }
-
+            string? idText = User.FindFirst("sub")?.Value;
+            if (int.TryParse(idText, out int id) && id > 0) return id;
             return null;
         }
 
-        // CHECK WHETHER REQUEST CAN CHANGE
-
-        private static bool CanChange(RequestRecord request)
+        // ---------- Farmer ----------
+        [HttpGet]
+        [Authorize(Roles = "Farmer")]
+        public async Task<IActionResult> GetMine()
         {
-            // Actual quotation count must be
-            // checked from the database later.
-
-            return request.Status == PendingStatus
-                && request.Quotes == 0;
+            int? farmerId = GetUserId();
+            if (!farmerId.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            return Ok(await _service.GetMyRequestsAsync(farmerId.Value));
         }
 
-        // RESPONSE FORMAT - UPDATED STEP 77
-
-        private static object ToResponse(RequestRecord r)
+        [HttpGet("{id:int}")]
+        [Authorize(Roles = "Farmer")]
+        public async Task<IActionResult> GetOne(int id)
         {
+            int? farmerId = GetUserId();
+            if (!farmerId.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var r = await _service.GetRequestByIdAsync(id, farmerId.Value);
+            return r == null ? NotFound(new { message = "Supply request not found." }) : Ok(r);
+        }
+
+        [HttpPost]
+        [Authorize(Roles = "Farmer")]
+        public async Task<IActionResult> Create([FromBody] CreateSupplyRequestDto dto)
+        {
+            int? farmerId = GetUserId();
+            if (!farmerId.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var r = await _service.CreateRequestAsync(farmerId.Value, dto);
+            if (!r.Success) return BadRequest(new { message = r.ErrorMessage });
+            return StatusCode(201, r.Data);
+        }
+
+        [HttpPut("{id:int}")]
+        [Authorize(Roles = "Farmer")]
+        public async Task<IActionResult> Update(int id, [FromBody] CreateSupplyRequestDto dto)
+        {
+            int? farmerId = GetUserId();
+            if (!farmerId.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var r = await _service.UpdateRequestAsync(id, farmerId.Value, dto);
+            if (!r.Success) return StatusCode(r.StatusCode, new { message = r.Message });
+            return Ok(r.Data);
+        }
+
+        [HttpDelete("{id:int}")]
+        [Authorize(Roles = "Farmer")]
+        public async Task<IActionResult> Delete(int id)
+        {
+            int? farmerId = GetUserId();
+            if (!farmerId.HasValue) return Unauthorized(new { message = "Farmer identity is missing." });
+            var r = await _service.DeleteRequestAsync(id, farmerId.Value);
+            if (!r.Success) return StatusCode(r.StatusCode, new { message = r.Message });
+            return NoContent();
+        }
+
+        // ---------- Supplier / Officer (called by SupplierService, OfficerService and the UI) ----------
+        private static object ToRegional(FarmerService.Models.Supplyrequest r)
+        {
+            string address = string.Join(", ",
+                new[] { r.DeliveryAddressLine1, r.DeliveryAddressLine2, r.DeliveryAddressLine3 }
+                .Where(s => !string.IsNullOrWhiteSpace(s)));
+            string farmerName = r.Farmer != null ? (r.Farmer.FirstName + " " + r.Farmer.LastName).Trim() : "";
+            string qty = r.RequiredQty.ToString("0.##", CultureInfo.InvariantCulture);
+
             return new
             {
-                r.Id,
-                r.FarmerId,
-                r.RefNo,
-
-                Item = r.ItemName,
-                ItemName = r.ItemName,
-
-                Amount = r.Quantity,
-                Quantity = r.Quantity,
-
-                Qty = r.Quantity.ToString(
-                    "0.##",
-                    CultureInfo.InvariantCulture
-                ) + " " + r.Unit,
-
-                r.Unit,
-                r.District,
-
-                Location = r.DeliveryLocation,
-                r.DeliveryLocation,
-
-                Date = r.PreferredDate.ToString(
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture
-                ),
-
-                r.Created,
-                r.Status,
-
-                // UI-compatible Officer fields
-                Officer = r.Officer,
-                AssignedOfficer = r.Officer,
-
-                r.Quotes,
-
-                // UI-compatible Review Note fields
-                Note = r.Note,
-                ReviewNote = r.Note,
-
-                r.Advice,
-
-                CanChange = CanChange(r)
+                id = r.RequestId,
+                farmerId = r.FarmerId,
+                farmer = farmerName,
+                refNo = "REQ" + r.RequestId,
+                item = r.ItemName,
+                itemName = r.ItemName,
+                amount = r.RequiredQty,
+                quantity = r.RequiredQty,
+                qty = qty + " " + r.Unit,
+                unit = r.Unit,
+                district = r.DeliveryDistrict,
+                location = address,
+                deliveryLocation = address,
+                date = r.ExpectedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                created = r.CreatedAt,
+                status = r.Status,
+                reviewNote = r.ReviewNote ?? "",
+                note = r.ReviewNote ?? ""
             };
         }
 
-        // -------------------------------------
-        // 1. GET MY SUPPLY REQUESTS
-        // GET: api/supply-requests
-        // -------------------------------------
-
-        [HttpGet]
-        public IActionResult GetAll()
+        [HttpGet("regional")]
+        [Authorize(Roles = "Supplier,Officer,Admin")]
+        public async Task<IActionResult> GetRegional()
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var myRequests = Requests
-                    .Where(r =>
-                        r.FarmerId == farmerId.Value)
-                    .OrderByDescending(r => r.Created)
-                    .Select(ToResponse)
-                    .ToList();
-
-                return Ok(myRequests);
-            }
+            var list = await _context.Supplyrequests
+                .Include(r => r.Farmer)
+                .OrderByDescending(r => r.CreatedAt)
+                .ToListAsync();
+            return Ok(list.Select(ToRegional));
         }
 
-        // -------------------------------------
-        // 2. GET REQUEST BY ID
-        // GET: api/supply-requests/1
-        // -------------------------------------
-
-        [HttpGet("{id:int}")]
-        public IActionResult GetById(int id)
+        [HttpGet("regional/{id:int}")]
+        [Authorize(Roles = "Supplier,Officer,Admin")]
+        public async Task<IActionResult> GetRegionalOne(int id)
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var request = Requests.FirstOrDefault(
-                    r => r.Id == id &&
-                         r.FarmerId == farmerId.Value);
-
-                if (request == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Supply request not found."
-                    });
-                }
-
-                return Ok(ToResponse(request));
-            }
+            var r = await _context.Supplyrequests.Include(x => x.Farmer)
+                .FirstOrDefaultAsync(x => x.RequestId == id);
+            return r == null ? NotFound(new { message = "Supply request not found." }) : Ok(ToRegional(r));
         }
 
-        // -------------------------------------
-        // 3. CREATE SUPPLY REQUEST
-        // POST: api/supply-requests
-        // -------------------------------------
-
-        [HttpPost]
-        public IActionResult CreateSupplyRequest(
-            [FromBody] CreateSupplyRequestDto dto)
+        public class StatusUpdateDto
         {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            if (dto.PreferredDate == default ||
-                dto.PreferredDate.Date < DateTime.Today)
-            {
-                return BadRequest(new
-                {
-                    message =
-                        "Preferred date cannot be in the past."
-                });
-            }
-
-            lock (Sync)
-            {
-                int id = NextId++;
-
-                var request = new RequestRecord
-                {
-                    Id = id,
-
-                    FarmerId = farmerId.Value,
-
-                    RefNo = $"REQ{id}",
-
-                    ItemName = dto.ItemName.Trim(),
-
-                    Quantity = dto.Quantity,
-
-                    Unit = dto.Unit.Trim(),
-
-                    District = dto.District.Trim(),
-
-                    DeliveryLocation =
-                        dto.DeliveryLocation.Trim(),
-
-                    PreferredDate = dto.PreferredDate,
-
-                    Created = DateTime.UtcNow,
-
-                    Status = PendingStatus,
-
-                    Quotes = 0
-                };
-
-                Requests.Add(request);
-
-                return CreatedAtAction(
-                    nameof(GetById),
-                    new { id = request.Id },
-                    ToResponse(request)
-                );
-            }
+            public string Status { get; set; } = string.Empty;
+            public string? Note { get; set; }
         }
 
-        // -------------------------------------
-        // 4. UPDATE SUPPLY REQUEST
-        // PUT: api/supply-requests/1
-        // -------------------------------------
-
-        [HttpPut("{id:int}")]
-        public IActionResult UpdateSupplyRequest(
-            int id,
-            [FromBody] CreateSupplyRequestDto dto)
+        // Called by OfficerService after a verification decision.
+        [HttpPatch("{id:int}/status")]
+        [Authorize(Roles = "Officer")]
+        public async Task<IActionResult> UpdateStatus(int id, [FromBody] StatusUpdateDto dto)
         {
-            int? farmerId = GetFarmerId();
+            if (string.IsNullOrWhiteSpace(dto.Status))
+                return BadRequest(new { message = "Status is required." });
 
-            if (!farmerId.HasValue)
+            var r = await _context.Supplyrequests.FirstOrDefaultAsync(x => x.RequestId == id);
+            if (r == null) return NotFound(new { message = "Supply request not found." });
+
+            r.Status = dto.Status.Trim();
+            r.ReviewNote = dto.Note;
+            int? officerId = GetUserId();
+            if (officerId.HasValue) r.AssignedOfficerId = officerId.Value;
+            _context.FarmerNotifications.Add(new FarmerService.Models.FarmerNotification
             {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            if (dto.PreferredDate == default ||
-                dto.PreferredDate.Date < DateTime.Today)
-            {
-                return BadRequest(new
-                {
-                    message =
-                        "Preferred date cannot be in the past."
-                });
-            }
-
-            lock (Sync)
-            {
-                var request = Requests.FirstOrDefault(
-                    r => r.Id == id &&
-                         r.FarmerId == farmerId.Value);
-
-                if (request == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Supply request not found."
-                    });
-                }
-
-                if (!CanChange(request))
-                {
-                    return Conflict(new
-                    {
-                        message =
-                            "This request cannot be edited after verification or quotation."
-                    });
-                }
-
-                request.ItemName = dto.ItemName.Trim();
-
-                request.Quantity = dto.Quantity;
-
-                request.Unit = dto.Unit.Trim();
-
-                request.District = dto.District.Trim();
-
-                request.DeliveryLocation =
-                    dto.DeliveryLocation.Trim();
-
-                request.PreferredDate =
-                    dto.PreferredDate;
-
-                // TODO:
-                // If district changes, Business Logic
-                // must reassign the relevant Officer.
-
-                return Ok(new
-                {
-                    message = "Supply request updated.",
-                    request = ToResponse(request)
-                });
-            }
-        }
-
-        // -------------------------------------
-        // 5. DELETE SUPPLY REQUEST
-        // DELETE: api/supply-requests/1
-        // -------------------------------------
-
-        [HttpDelete("{id:int}")]
-        public IActionResult DeleteSupplyRequest(int id)
-        {
-            int? farmerId = GetFarmerId();
-
-            if (!farmerId.HasValue)
-            {
-                return Unauthorized(new
-                {
-                    message = "Farmer identity is missing."
-                });
-            }
-
-            lock (Sync)
-            {
-                var request = Requests.FirstOrDefault(
-                    r => r.Id == id &&
-                         r.FarmerId == farmerId.Value);
-
-                if (request == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "Supply request not found."
-                    });
-                }
-
-                if (!CanChange(request))
-                {
-                    return Conflict(new
-                    {
-                        message =
-                            "This request cannot be deleted after verification or quotation."
-                    });
-                }
-
-                Requests.Remove(request);
-
-                // TODO:
-                // Business Logic must handle
-                // linked quotations, review records
-                // and notifications safely.
-
-                return NoContent();
-            }
+                FarmerId = r.FarmerId,
+                Title = "Request " + r.Status,
+                Message = "Your supply request REQ" + r.RequestId + " was " + r.Status.ToLower() + " by the officer." + (string.IsNullOrWhiteSpace(dto.Note) ? "" : " Note: " + dto.Note),
+                Link = "~/Farmer/SupplyRequest.aspx",
+                ReferenceType = "SupplyRequest",
+                ReferenceId = r.RequestId,
+                IsRead = false,
+                CreatedAt = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+            return Ok(ToRegional(r));
         }
     }
 }
