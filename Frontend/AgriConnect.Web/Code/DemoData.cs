@@ -51,8 +51,10 @@ public class Crop
         get
         {
             string n = (Name ?? "").ToLower();
-            if (n.Contains("rice") || n.Contains("paddy")) return "Grains";
-            if (n.Contains("strawberr") || n.Contains("apple") || n.Contains("blueberr") || n.Contains("peach")) return "Fruits";
+            foreach (string g in new[] { "rice", "paddy", "maize", "corn", "wheat", "millet", "kurakkan", "gram", "cowpea", "soya", "oats", "barley" })
+                if (n.Contains(g)) return "Grains";
+            foreach (string f in new[] { "mango", "banana", "papaya", "pineapple", "orange", "lime", "lemon", "grape", "watermelon", "melon", "guava", "avocado", "rambutan", "mangosteen", "durian", "jack", "coconut", "pomegranate", "passion", "strawberr", "apple", "blueberr", "peach", "pear", "plum", "cherry", "fig", "wood apple", "fruit" })
+                if (n.Contains(f)) return "Fruits";
             return "Vegetables";
         }
     }

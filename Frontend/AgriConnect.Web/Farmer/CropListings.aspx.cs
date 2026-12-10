@@ -22,8 +22,8 @@ public partial class Farmer_CropListings : System.Web.UI.Page
         gvCrops.DataBind();
     }
 
-    static readonly string[] AllowedExt = { ".jpg", ".jpeg", ".png", ".webp" };
-    const int MaxBytes = 3 * 1024 * 1024;
+    static readonly string[] AllowedExt = { ".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp" };
+    const int MaxBytes = 10 * 1024 * 1024;
 
     protected void cvPhoto_ServerValidate(object source, ServerValidateEventArgs args)
     {
@@ -114,7 +114,7 @@ public partial class Farmer_CropListings : System.Web.UI.Page
         int id;
         if (!int.TryParse(Convert.ToString(e.CommandArgument), out id)) return;
         Crop c = AppData.Crops.Find(x => x.Id == id && x.FarmerId == Auth.Current.Id);
-        if (c == null) return;
+        if (c == null) { Master.Notify("This crop listing was not found. Refresh the page and try again."); BindGrid(); return; }
         if (e.CommandName == "EditCrop")
         {
             EditId = c.Id;
@@ -127,17 +127,24 @@ public partial class Farmer_CropListings : System.Web.UI.Page
             ListItem q = ddlQuality.Items.FindByValue(c.Tag ?? "");
             if (q != null) q.Selected = true;
             ShowMode();
+            Master.Notify("Edit the details in the form at the top, then click Save Changes.");
             return;
         }
-        if (e.CommandName == "Toggle")
+        try
         {
-            AppData.Current.SetCropStatus(Auth.Current, c.Id, c.Status == "Available" ? "Sold Out" : "Available");
+            if (e.CommandName == "Toggle")
+            {
+                AppData.Current.SetCropStatus(Auth.Current, c.Id, c.Status == "Available" ? "Sold Out" : "Available");
+                Master.Notify(c.Status == "Available" ? "Crop marked as sold out." : "Crop listed again.");
+            }
+            else if (e.CommandName == "Remove")
+            {
+                AppData.Current.DeleteCrop(Auth.Current, c.Id);
+                if (EditId == c.Id) { EditId = 0; ShowMode(); }
+                Master.Notify("Crop listing deleted.");
+            }
         }
-        else if (e.CommandName == "Remove")
-        {
-            AppData.Current.DeleteCrop(Auth.Current, c.Id);
-            if (EditId == c.Id) { EditId = 0; ShowMode(); }
-        }
+        catch (Exception ex) { Master.Notify(ex.Message); }
         BindGrid();
     }
 }

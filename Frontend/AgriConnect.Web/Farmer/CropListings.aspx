@@ -40,9 +40,9 @@
                 <asp:RequiredFieldValidator runat="server" ControlToValidate="txtContact" ErrorMessage="Contact number is required" CssClass="err" Display="Dynamic" />
             </div>
             <div class="field">
-                <asp:Label runat="server" AssociatedControlID="fuPhoto" Text="Crop photo (JPG / PNG / WEBP, max 3 MB)" />
-                <asp:FileUpload ID="fuPhoto" runat="server" accept=".jpg,.jpeg,.png,.webp" />
-                <asp:CustomValidator ID="cvPhoto" runat="server" ControlToValidate="fuPhoto" ValidateEmptyText="true" OnServerValidate="cvPhoto_ServerValidate" ErrorMessage="Please choose a JPG, PNG or WEBP photo under 3 MB" CssClass="err" Display="Dynamic" />
+                <asp:Label runat="server" AssociatedControlID="fuPhoto" Text="Crop photo (any image, max 10 MB)" />
+                <asp:FileUpload ID="fuPhoto" runat="server" accept="image/*" />
+                <asp:CustomValidator ID="cvPhoto" runat="server" ControlToValidate="fuPhoto" ValidateEmptyText="true" OnServerValidate="cvPhoto_ServerValidate" ErrorMessage="Please choose an image file under 10 MB" CssClass="err" Display="Dynamic" />
             </div>
         </div>
         <asp:Button ID="btnPublish" runat="server" Text="Publish Crop Listing" CssClass="btn" OnClick="btnPublish_Click" />
@@ -62,8 +62,8 @@
                     <ItemTemplate>
                         <div class="actions">
                             <asp:LinkButton runat="server" CssClass="btn small" CommandName="EditCrop" CommandArgument='<%# Eval("Id") %>' CausesValidation="false" Text="Edit" />
-                            <asp:LinkButton runat="server" CssClass="btn alt small" CommandName="Toggle" CommandArgument='<%# Eval("Id") %>' Text='<%# Eval("Status").ToString() == "Available" ? "Mark sold out" : "Relist" %>' />
-                            <asp:LinkButton runat="server" CssClass="btn warn small" CommandName="Remove" CommandArgument='<%# Eval("Id") %>' Text="Delete" OnClientClick="return confirm('Delete this listing?');" />
+                            <asp:LinkButton runat="server" CssClass="btn alt small" CommandName="Toggle" CausesValidation="false" CommandArgument='<%# Eval("Id") %>' Text='<%# Eval("Status").ToString() == "Available" ? "Mark sold out" : "Relist" %>' />
+                            <asp:LinkButton runat="server" CssClass="btn warn small" CommandName="Remove" CausesValidation="false" CommandArgument='<%# Eval("Id") %>' Text="Delete" OnClientClick="return confirm('Delete this listing?');" />
                         </div>
                     </ItemTemplate>
                 </asp:TemplateField>

@@ -287,7 +287,7 @@ public static class Workflow
     /// <summary>A request can be changed or deleted by its farmer until a supplier has quoted for it and while it still waits for verification.</summary>
     public static bool CanChangeRequest(SupplyRequest r)
     {
-        return r.Status == State.Pending && !DemoData.Quotes.Exists(q => q.RequestId == r.Id);
+        return r.Status == State.Pending && !AppData.Quotes.Exists(q => q.RequestId == r.Id);
     }
 
     public static bool UpdateRequest(AppUser farmer, int requestId, string item, decimal amount, string unit, string location, string district, string preferredDate, out string error)
