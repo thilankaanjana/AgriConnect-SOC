@@ -53,6 +53,21 @@ public partial class Admin_SystemMonitor : System.Web.UI.Page
         gvServices.DataSource = rows;
         gvServices.DataBind();
 
+        // save this check in admin_db.service_health_log (and alert admins if a service is offline)
+        try
+        {
+            var items = new List<object>();
+            foreach (ServiceRow r in rows)
+            {
+                string reg = r.Name.StartsWith("Agriculture") ? "OfficerService" : r.Name.Replace(" ", "");
+                int http = 0;
+                if (r.Detail != null && r.Detail.StartsWith("HTTP ")) int.TryParse(r.Detail.Substring(5), out http);
+                items.Add(new { serviceName = reg, online = r.Online, responseMs = (int)r.Ms, httpStatus = http, error = r.Online ? null : r.Detail });
+            }
+            HttpApi.Post("Admin", "/api/health-check", items);
+        }
+        catch { }
+
         int online = rows.FindAll(r => r.Online).Count;
         litSummary.Text = UIHelper.Stat("Services Online", online) + UIHelper.Stat("Services Offline", rows.Count - online) + UIHelper.Stat("Services Total", rows.Count);
         litTime.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");

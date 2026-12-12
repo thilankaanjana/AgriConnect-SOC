@@ -45,17 +45,13 @@ public class Crop
     public string Contact { get; set; }
     public string Tag { get; set; }      // "Organic", "Pesticide-free" or empty
     public string Status { get; set; }   // "Available" or "Sold Out"
+    public string CategoryValue { get; set; }
 
     public string Category
     {
         get
         {
-            string n = (Name ?? "").ToLower();
-            foreach (string g in new[] { "rice", "paddy", "maize", "corn", "wheat", "millet", "kurakkan", "gram", "cowpea", "soya", "oats", "barley" })
-                if (n.Contains(g)) return "Grains";
-            foreach (string f in new[] { "mango", "banana", "papaya", "pineapple", "orange", "lime", "lemon", "grape", "watermelon", "melon", "guava", "avocado", "rambutan", "mangosteen", "durian", "jack", "coconut", "pomegranate", "passion", "strawberr", "apple", "blueberr", "peach", "pear", "plum", "cherry", "fig", "wood apple", "fruit" })
-                if (n.Contains(f)) return "Fruits";
-            return "Vegetables";
+            return string.IsNullOrEmpty(CategoryValue) ? "Vegetables" : CategoryValue;
         }
     }
 

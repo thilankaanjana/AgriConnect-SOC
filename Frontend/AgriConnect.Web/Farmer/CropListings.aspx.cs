@@ -80,6 +80,7 @@ public partial class Farmer_CropListings : System.Web.UI.Page
                 Location = txtLocation.Text.Trim(),
                 Contact = txtContact.Text.Trim(),
                 Tag = ddlQuality.SelectedValue,
+                CategoryValue = ddlCategory.SelectedValue,
                 Photo = SavePhoto()
             };
             string error;
@@ -101,6 +102,7 @@ public partial class Farmer_CropListings : System.Web.UI.Page
             Location = txtLocation.Text.Trim(),
             Contact = txtContact.Text.Trim(),
             Tag = ddlQuality.SelectedValue
+            CategoryValue = ddlCategory.SelectedValue
         };
         c.Photo = SavePhoto();
         AppData.Current.AddCrop(Auth.Current, c);
@@ -123,6 +125,9 @@ public partial class Farmer_CropListings : System.Web.UI.Page
             txtPrice.Text = c.Price.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             txtLocation.Text = c.Location;
             txtContact.Text = c.Contact;
+            ddlCategory.ClearSelection();
+            ListItem cat = ddlCategory.Items.FindByValue(c.Category);
+            if (cat != null) cat.Selected = true;
             ddlQuality.ClearSelection();
             ListItem q = ddlQuality.Items.FindByValue(c.Tag ?? "");
             if (q != null) q.Selected = true;

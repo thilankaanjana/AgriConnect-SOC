@@ -178,6 +178,7 @@ public class ApiData : IAppData
             }
 
             user.Status = "Pending";
+            try { HttpApi.Post("Admin", "/api/notifications/new-registration", new { role = targetRole, name = user.Name }); } catch { }
             return true;
         }
 
@@ -537,6 +538,7 @@ public class ApiData : IAppData
                 Location = S(x, "location"),
                 Contact = S(x, "contact"),
                 Photo = S(x, "photo"),
+                CategoryValue = S(x, "category"),
                 Tag = S(x, "tag"),
                 Status = S(x, "status").Length > 0 ? S(x, "status") : "Available"
             });
@@ -798,7 +800,7 @@ public class ApiData : IAppData
 
     public void AddCrop(AppUser farmer, Crop crop)
     {
-        var res = HttpApi.Post("Farmer", "/api/crops", new { name = crop.Name, qty = crop.Qty, price = crop.Price, tag = crop.Tag ?? "", location = crop.Location, contact = crop.Contact, photo = crop.Photo ?? "" });
+        var res = HttpApi.Post("Farmer", "/api/crops", new { name = crop.Name, qty = crop.Qty, price = crop.Price, tag = crop.Tag ?? "", location = crop.Location, contact = crop.Contact, photo = crop.Photo ?? "", category = crop.CategoryValue ?? "" });
         if (!res.IsSuccess) throw new InvalidOperationException(res.Message);
         LogActivity("Published crop listing: " + crop.Name);
     }
@@ -821,7 +823,7 @@ public class ApiData : IAppData
     public bool UpdateCrop(AppUser farmer, Crop crop, out string error)
     {
         error = null;
-        var res = HttpApi.Put("Farmer", "/api/crops/" + crop.Id, new { name = crop.Name, qty = crop.Qty, price = crop.Price, tag = crop.Tag ?? "", location = crop.Location, contact = crop.Contact, photo = crop.Photo ?? "" });
+        var res = HttpApi.Put("Farmer", "/api/crops/" + crop.Id, new { name = crop.Name, qty = crop.Qty, price = crop.Price, tag = crop.Tag ?? "", location = crop.Location, contact = crop.Contact, photo = crop.Photo ?? "", category = crop.CategoryValue ?? "" });
         if (res.IsSuccess) return true;
         error = res.Message; return false;
     }
@@ -836,7 +838,7 @@ public class ApiData : IAppData
         var res = HttpApi.Post("Farmer", "/api/crop-orders", new
         {
             cropId = order.CropId, buyerName = order.BuyerName, buyerPhone = order.BuyerPhone,
-            quantity = qty, buyerAddress = order.BuyerAddress, note = order.Note
+            quantity = qty, buyerAddress = order.BuyerAddress, note = order.Note 
         });
         if (res.IsSuccess) return true;
         error = res.Message; return false;

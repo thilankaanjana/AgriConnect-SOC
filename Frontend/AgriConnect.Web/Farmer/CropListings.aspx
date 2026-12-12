@@ -22,6 +22,14 @@
                 <asp:RangeValidator runat="server" ControlToValidate="txtPrice" Type="Double" MinimumValue="1" MaximumValue="999999999" ErrorMessage="Enter a price of 1 or more" CssClass="err" Display="Dynamic" />
             </div>
             <div class="field">
+                <asp:Label runat="server" AssociatedControlID="ddlCategory" Text="Category" />
+                <asp:DropDownList ID="ddlCategory" runat="server">
+                <asp:ListItem Value="Vegetables" Text="Vegetables" />
+                <asp:ListItem Value="Fruits" Text="Fruits" />
+                <asp:ListItem Value="Grains" Text="Grains" />
+                </asp:DropDownList>
+            </div>
+            <div class="field">
                 <asp:Label runat="server" AssociatedControlID="ddlQuality" Text="Quality label (optional)" />
                 <asp:DropDownList ID="ddlQuality" runat="server">
                     <asp:ListItem Value="" Text="None" />
