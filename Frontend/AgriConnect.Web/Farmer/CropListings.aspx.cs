@@ -101,7 +101,7 @@ public partial class Farmer_CropListings : System.Web.UI.Page
             Price = decimal.Parse(txtPrice.Text),
             Location = txtLocation.Text.Trim(),
             Contact = txtContact.Text.Trim(),
-            Tag = ddlQuality.SelectedValue
+            Tag = ddlQuality.SelectedValue,
             CategoryValue = ddlCategory.SelectedValue
         };
         c.Photo = SavePhoto();
