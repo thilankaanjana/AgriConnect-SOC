@@ -25,6 +25,7 @@ namespace FarmerService.Controllers
             public string Location { get; set; } = "";
             public string Contact { get; set; } = "";
             public string? Photo { get; set; }
+            public string? Category { get; set; }
         }
 
         private int? FarmerId()
@@ -48,6 +49,7 @@ namespace FarmerService.Controllers
                 location = c.Location ?? "",
                 contact = c.ContactNo ?? "",
                 photo = c.CropImage ?? "",
+                category = c.Variety ?? "",
                 tag = c.QualityLabel == "None" ? "" : c.QualityLabel,
                 status = c.Status,
                 created = c.CreatedAt
@@ -81,6 +83,7 @@ namespace FarmerService.Controllers
             c.Location = d.Location.Trim();
             c.ContactNo = d.Contact.Trim();
             if (!string.IsNullOrWhiteSpace(d.Photo)) c.CropImage = d.Photo;
+            if (!string.IsNullOrWhiteSpace(d.Category)) c.Variety = d.Category.Trim();
         }
 
         [HttpGet]
